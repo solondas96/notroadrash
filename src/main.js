@@ -6,12 +6,14 @@ import { renderRoad } from './road.js';
 import { renderBackground } from './render/background.js';
 import { drawBike, drawRider, drawDust } from './render/sprites.js';
 import { drawSegmentScenery } from './render/scenery.js';
-import { createPlayer, updatePlayer, advanceRacer } from './player.js';
+import { drawSegmentRivals } from './render/racers.js';
+import { createRacer, driveRacer, advanceRacer } from './player.js';
 import { resolveSceneryContact } from './collision.js';
 import { updateRacerState } from './crash.js';
+import { createRivals, updateRival, placeBehindPack, indexBySegment, racePosition } from './rival.js';
 import { createCamera, followRacer, addShake, updateCamera, shakeOffset } from './camera.js';
 
-// Entry point. M3: roadside scenery, collisions, crash and respawn.
+// Entry point. M4: AI rivals racing on the track, with the player.
 
 const { width: W, height: H } = CONFIG.screen;
 const { depth, height: camHeight } = CONFIG.camera;
@@ -40,8 +42,10 @@ fitToWindow();
 
 // --- Game state ---
 const track = buildTrack();
-const player = createPlayer();
+const player = createRacer();
+const rivals = createRivals(track);
 const cam = createCamera();
+let rivalsBySegment = indexBySegment(rivals, track);
 const bgState = { scroll: 0 };
 const c = CONFIG.controls;
 
@@ -52,7 +56,7 @@ function update(dt) {
       brake: input.isDown(...c.brake),
       steer: (input.isDown(...c.right) ? 1 : 0) - (input.isDown(...c.left) ? 1 : 0),
     };
-    const want = updatePlayer(player, track, controls, dt);
+    const want = driveRacer(player, track, controls, dt);
     const { move, crashed } = resolveSceneryContact(player, track, want);
     advanceRacer(player, track, move);
 
@@ -65,6 +69,17 @@ function update(dt) {
   // Runs for every state: counts down invulnerability, and handles the crash timer and respawn.
   updateRacerState(player, dt);
 
+  // The rivals drive themselves, and respawn at the back of the pack when they crash.
+  for (const rival of rivals) {
+    if (rival.state === 'riding') {
+      const want = updateRival(rival, track, player.distance, dt);
+      const { move } = resolveSceneryContact(rival, track, want);
+      advanceRacer(rival, track, move);
+    }
+    updateRacerState(rival, dt, (r) => placeBehindPack(r, [player, ...rivals], track));
+  }
+  rivalsBySegment = indexBySegment(rivals, track);
+
   updateCamera(cam, dt);
   followRacer(cam, player, track.length, PLAYER_AHEAD);
 
@@ -75,8 +90,8 @@ function update(dt) {
   input.endFrame();
 }
 
-// Draws the bike and rider. Blinks while invulnerable, and tumbles during a crash.
-function drawRacer() {
+// Draws the player's bike and rider. Blinks while invulnerable, and tumbles during a crash.
+function drawPlayer() {
   const blinkOff = player.invulnTime > 0 && Math.floor(player.invulnTime * 10) % 2 === 1;
   if (!blinkOff) {
     const tumble = player.state === 'crashed' ? Math.min(1, player.crashTime / CONFIG.crash.seconds) : 0;
@@ -89,6 +104,12 @@ function drawRacer() {
   drawDust(ctx, W / 2, BIKE_Y, dusty ? 0.6 : 0);
 }
 
+// Each visible segment draws its scenery and any rivals in it, then the road moves on.
+function drawSegment(c2, seg, cameraY) {
+  drawSegmentScenery(c2, seg, track, cam, cameraY);
+  drawSegmentRivals(c2, seg, track, cam, cameraY, rivals, rivalsBySegment, PLAYER_AHEAD);
+}
+
 // --- HUD (temporary, plain text. A proper HUD arrives in M8.) ---
 let frameCount = 0;
 let fps = 0;
@@ -96,12 +117,13 @@ let fpsTimer = performance.now();
 
 function drawHud() {
   const kmh = Math.round(player.speed * CONFIG.speedToKmh);
+  const pos = racePosition(player, rivals);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.fillRect(4, 4, 200, 30);
+  ctx.fillRect(4, 4, 230, 30);
   ctx.fillStyle = '#ffffff';
   ctx.font = '10px monospace';
   const status = player.state === 'crashed' ? '  CRASHED' : '';
-  ctx.fillText(`speed ${kmh} km/h  fps ${fps}${status}`, 8, 16);
+  ctx.fillText(`P${pos}/${rivals.length + 1}  speed ${kmh} km/h  fps ${fps}${status}`, 8, 16);
   ctx.fillText(`W/S throttle-brake   A/D steer`, 8, 28);
 }
 
@@ -113,8 +135,8 @@ function render() {
   renderBackground(ctx, bgState.scroll);
   renderRoad(ctx, track, cam, {
     bikeDistance: PLAYER_AHEAD,
-    drawScenery: (c2, seg, cameraY) => drawSegmentScenery(c2, seg, track, cam, cameraY),
-    drawBike: drawRacer,
+    drawScenery: drawSegment,
+    drawBike: drawPlayer,
   });
 
   ctx.restore();

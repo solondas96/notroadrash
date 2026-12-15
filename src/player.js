@@ -8,7 +8,7 @@ import { clamp, wrap } from './util.js';
 //   speed     world units per second
 //   lean      -1..1, eased toward the steering input (visual only)
 //   state     'riding' or 'crashed'
-export function createPlayer() {
+export function createRacer() {
   return {
     z: 0,
     distance: 0,
@@ -25,11 +25,12 @@ export function createPlayer() {
   };
 }
 
+// Drives any racer (the player, or an AI rival) for one step: speed, steering and lean.
 // Works out speed, steering and lean for this step. Returns the distance the racer WANTS to
 // travel this step. The caller decides how much is allowed (see collision.js) and then calls
 // advanceRacer().
 // controls: { throttle: bool, brake: bool, steer: -1 | 0 | 1 }
-export function updatePlayer(p, track, controls, dt) {
+export function driveRacer(p, track, controls, dt) {
   const cfg = CONFIG.player;
   const max = cfg.maxSpeed;
   let speedPct = p.speed / max;

@@ -1,0 +1,84 @@
+import { CONFIG } from './config.js';
+import { createRacer, driveRacer } from './player.js';
+import { clamp, wrap } from './util.js';
+
+// AI rivals. Each rival is a racer (see player.js), driven by this file instead of the keyboard.
+// Rivals use the same bike physics as the player. Their personality comes from the roster in
+// config.js: top speed, how carefully they take corners, and how they weave across the road.
+
+const cfg = CONFIG.rivals;
+
+export function createRivals(track) {
+  return cfg.roster.map((skill, i) => {
+    const racer = createRacer();
+    const distance = cfg.gapAhead + i * cfg.spacing;
+    Object.assign(racer, {
+      name: skill.name,
+      palette: skill.palette,
+      skill,
+      distance,
+      z: wrap(distance, track.length),
+      x: skill.line,
+      clock: 0,            // time, for the weave
+      phase: i * 1.7,      // so the rivals don't weave in step
+    });
+    return racer;
+  });
+}
+
+// The largest bend in the next few segments from z (0 = straight). Used to slow down for corners.
+function maxCurveAhead(track, z, segments) {
+  const first = Math.floor(z / track.segmentLength);
+  let max = 0;
+  for (let j = 0; j < segments; j++) {
+    max = Math.max(max, Math.abs(track.curve[(first + j) % track.count]));
+  }
+  return max;
+}
+
+// Decides one step of driving for a rival, and returns the distance it wants to travel.
+// playerDistance is used for the rubber band: rivals far behind speed up, rivals far ahead slow down.
+export function updateRival(rival, track, playerDistance, dt) {
+  rival.clock += dt;
+  const { skill } = rival;
+
+  // Rubber band: positive when the rival is behind the player.
+  const gap = playerDistance - rival.distance;
+  const rubber = clamp(gap / cfg.rubberRange, -1, 1) * cfg.rubberStrength;
+
+  // Corners: slow down in proportion to how sharp the bend ahead is, by how cautious the rival is.
+  const bend = clamp(maxCurveAhead(track, rival.z, cfg.lookahead) / CONFIG.road.maxCurve, 0, 1);
+  const target = CONFIG.player.maxSpeed * skill.topSpeed * (1 + rubber) * (1 - bend * skill.cornerCaution);
+
+  // Line: steer toward the rival's own line, weaving around it over time.
+  const line = skill.line + Math.sin(rival.clock * skill.weaveRate + rival.phase) * skill.weave;
+  const steer = clamp((line - rival.x) * cfg.steerGain, -1, 1);
+
+  return driveRacer(rival, track, {
+    throttle: rival.speed < target,
+    brake: rival.speed > target + cfg.brakeMargin,
+    steer: Math.round(steer), // -1, 0 or 1, the same kind of input the keyboard gives
+  }, dt);
+}
+
+// Puts a crashed rival back at the rear of the pack. Its distance moves back to match.
+export function placeBehindPack(rival, racers, track) {
+  const rearmost = Math.min(...racers.filter((r) => r !== rival).map((r) => r.distance));
+  rival.distance = rearmost - cfg.respawnGap;
+  rival.z = wrap(rival.distance, track.length);
+}
+
+// Lists racer indexes for each track segment, so drawing only looks at nearby racers.
+export function indexBySegment(racers, track) {
+  const by = Array.from({ length: track.count }, () => []);
+  racers.forEach((r, i) => {
+    const seg = Math.min(track.count - 1, Math.max(0, Math.floor(r.z / track.segmentLength)));
+    by[seg].push(i);
+  });
+  return by;
+}
+
+// The player's race position: 1 for the leader, counting the rivals ahead.
+export function racePosition(player, rivals) {
+  return 1 + rivals.filter((r) => r.distance > player.distance).length;
+}

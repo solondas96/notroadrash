@@ -16,7 +16,7 @@ function placeRacer(ctx, x, y, scale, lean, tumble) {
 
 // The bike, seen from behind. Origin: where the rear tyre touches the road.
 //   treadPhase 0..1, moves the tread marks on the tyre so you can see the bike roll
-export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 0 } = {}) {
+export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 0, palette = rider } = {}) {
   ctx.save();
   placeRacer(ctx, x, y, scale, lean, tumble);
 
@@ -30,9 +30,9 @@ export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 
   }
 
   // Frame and fuel tank.
-  ctx.fillStyle = rider.bikeDark;
+  ctx.fillStyle = palette.bikeDark;
   ctx.fillRect(-3, -20, 6, 12);
-  ctx.fillStyle = rider.bike;
+  ctx.fillStyle = palette.bike;
   ctx.fillRect(-5, -24, 10, 6);
 
   // Tail light, at the back of the bike.
@@ -50,7 +50,7 @@ export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 
 
 // The rider, seen from behind. Drawn after the bike. The same placement applies, so the rider
 // leans and tumbles with it. During a crash the rider arcs up and over, and fades.
-export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0 } = {}) {
+export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0, palette = rider } = {}) {
   ctx.save();
   ctx.globalAlpha = 1 - tumble * 0.4;
   ctx.translate(x, y);
@@ -61,15 +61,15 @@ export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0 } = {}) {
   ctx.translate(0, 30);
 
   // Legs, torso with a stripe, arms to the bars, and a helmet.
-  ctx.fillStyle = rider.pants;
+  ctx.fillStyle = palette.pants;
   ctx.fillRect(-4, -30, 8, 7);
-  ctx.fillStyle = rider.jacket;
+  ctx.fillStyle = palette.jacket;
   ctx.fillRect(-5, -42, 10, 13);
   ctx.fillRect(-8, -40, 3, 9);
   ctx.fillRect(5, -40, 3, 9);
-  ctx.fillStyle = rider.accent;
+  ctx.fillStyle = palette.accent;
   ctx.fillRect(-5, -36, 10, 1.5);
-  ctx.fillStyle = rider.helmet;
+  ctx.fillStyle = palette.helmet;
   ctx.beginPath();
   ctx.arc(0, -48, 5.5, 0, Math.PI * 2);
   ctx.fill();
