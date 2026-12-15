@@ -37,9 +37,36 @@ function maxCurveAhead(track, z, segments) {
   return max;
 }
 
+// Distance from `from` to `to` along the lap, from -L/2 to +L/2.
+function lapGap(from, to, L) {
+  return ((to - from + L / 2) % L + L) % L - L / 2;
+}
+
+// Picks the line that's clearest of traffic ahead. Tries a few lines across the road and takes
+// the one with the fewest cars in its way. Ties go to the line closest to the one it wanted.
+const CANDIDATE_LINES = [-0.7, -0.35, 0, 0.35, 0.7];
+function clearLine(rival, cars, track, wanted) {
+  let best = wanted;
+  let bestScore = Infinity;
+  for (const x of CANDIDATE_LINES) {
+    let blockers = 0;
+    for (const car of cars) {
+      const gap = lapGap(rival.z, car.z, track.length);
+      if (gap < -car.halfLength || gap > cfg.avoidAhead) continue;
+      if (Math.abs(car.x - x) < car.halfWidth + cfg.avoidMargin) blockers++;
+    }
+    const score = blockers * 10 + Math.abs(x - wanted);
+    if (score < bestScore) {
+      best = x;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 // Decides one step of driving for a rival, returns the distance it wants to travel, and maybe
 // starts an attack. `player` drives the rubber band: rivals far behind speed up, far ahead slow down.
-export function updateRival(rival, track, player, racers, dt) {
+export function updateRival(rival, track, player, racers, cars, dt) {
   rival.clock += dt;
   const { skill } = rival;
 
@@ -52,7 +79,8 @@ export function updateRival(rival, track, player, racers, dt) {
   const target = CONFIG.player.maxSpeed * skill.topSpeed * (1 + rubber) * (1 - bend * skill.cornerCaution);
 
   // Line: steer toward the rival's own line, weaving around it over time.
-  const line = skill.line + Math.sin(rival.clock * skill.weaveRate + rival.phase) * skill.weave;
+  const wanted = skill.line + Math.sin(rival.clock * skill.weaveRate + rival.phase) * skill.weave;
+  const line = clearLine(rival, cars, track, wanted);
   const steer = clamp((line - rival.x) * cfg.steerGain, -1, 1);
 
   const want = driveRacer(rival, track, {

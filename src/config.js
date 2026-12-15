@@ -107,6 +107,8 @@ export const CONFIG = {
     lookahead: 12,         // segments ahead a rival checks for corners
     brakeMargin: 300,      // a rival brakes when this much faster than its target speed
     steerGain: 3,          // how sharply a rival steers back onto its line
+    avoidAhead: 6000,      // how far ahead a rival looks for cars to avoid, world units (oncoming cars close fast)
+    avoidMargin: 0.2,      // extra sideways room a rival wants around a car, half-widths
     roster: [
       { name: 'Vex', palette: { bike: '#d9482b', bikeDark: '#8f2d18', jacket: '#2b2b33', accent: '#ffffff', helmet: '#ffffff', pants: '#333a44' },
         aggression: 0.6, topSpeed: 0.95, cornerCaution: 0.35, line: 0.3, weave: 0.25, weaveRate: 0.9 },
@@ -142,6 +144,27 @@ export const CONFIG = {
       windup: 0.16, active: 0.1, cooldown: 0.7,
       length: 180, minLat: 0.1, maxLat: 0.6,
     },
+  },
+
+  // Traffic. Cars in the right lane go the same way as you, oncoming cars use the left lane.
+  traffic: {
+    seed: 2718,            // its own seed, separate from the road and the scenery
+    clearSegments: 40,     // no traffic in the first segments
+    density: 0.035,        // chance per segment of a car
+    sameLane: 0.5,         // sideways position of cars going your way (half-widths)
+    oncomingLane: -0.5,    // sideways position of oncoming cars
+    sameSpeed: [0.35, 0.6],     // speed range for cars going your way, as fractions of max speed
+    oncomingSpeed: [0.35, 0.55],// speed range for oncoming cars
+    crashSpeed: 3000,      // touching a car faster than this (world units/s) crashes you
+    grazeSlow: 0.5,        // speed kept after a light touch
+    grazePush: 0.15,       // sideways push after a light touch, half-widths
+    grazeCooldown: 0.5,    // seconds before the same racer can be grazed again
+    types: {
+      sedan:  { weight: 3, worldHeight: 120, halfWidth: 0.12, length: 200 },
+      van:    { weight: 2, worldHeight: 160, halfWidth: 0.15, length: 260 },
+      pickup: { weight: 2, worldHeight: 130, halfWidth: 0.14, length: 230 },
+    },
+    colors: ['#c0392b', '#2e86de', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e'],
   },
 
   colors: {

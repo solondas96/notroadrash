@@ -7,6 +7,8 @@ import { renderBackground } from './render/background.js';
 import { drawBike, drawRider, drawDust } from './render/sprites.js';
 import { drawSegmentScenery } from './render/scenery.js';
 import { drawSegmentRivals, racerPose } from './render/racers.js';
+import { drawSegmentTraffic } from './render/traffic.js';
+import { createTraffic, updateTraffic, resolveTrafficContact } from './traffic.js';
 import { drawPopups } from './render/effects.js';
 import { createRacer, driveRacer, advanceRacer } from './player.js';
 import { resolveSceneryContact } from './collision.js';
@@ -15,7 +17,7 @@ import { createRivals, updateRival, placeBehindPack, indexBySegment, racePositio
 import { startAttack, reachSide, updateCombat, spawnPopups, updatePopups, popups } from './combat.js';
 import { createCamera, followRacer, addShake, updateCamera, shakeOffset } from './camera.js';
 
-// Entry point. M5: punches and kicks between racers, health, hits and popups.
+// Entry point. M6: traffic. Cars going your way and oncoming cars.
 
 const { width: W, height: H } = CONFIG.screen;
 const { depth, height: camHeight } = CONFIG.camera;
@@ -48,6 +50,8 @@ const player = createRacer();
 const rivals = createRivals(track);
 const cam = createCamera();
 let rivalsBySegment = indexBySegment(rivals, track);
+const traffic = createTraffic(track);
+let trafficBySegment = indexBySegment(traffic, track);
 const bgState = { scroll: 0 };
 const c = CONFIG.controls;
 
@@ -67,9 +71,10 @@ function update(dt) {
     };
     const want = driveRacer(player, track, controls, dt);
     const { move, crashed } = resolveSceneryContact(player, track, want);
+    const car = resolveTrafficContact(player, traffic, track, move, dt);
     advanceRacer(player, track, move);
 
-    if (crashed) {
+    if (crashed || car.crashed) {
       addShake(cam, CONFIG.crash.shake, CONFIG.crash.shakeSeconds);
     } else if (player.offRoad) {
       addShake(cam, CONFIG.player.shake * (player.speed / CONFIG.player.maxSpeed), 0.1);
@@ -81,12 +86,16 @@ function update(dt) {
   // The rivals drive themselves, attack when they can, and respawn at the back of the pack.
   for (const rival of rivals) {
     if (rival.state === 'riding') {
-      const want = updateRival(rival, track, player, racers, dt);
+      const want = updateRival(rival, track, player, racers, traffic, dt);
       const { move } = resolveSceneryContact(rival, track, want);
+      resolveTrafficContact(rival, traffic, track, move, dt);
       advanceRacer(rival, track, move);
     }
     updateRacerState(rival, dt, (r) => placeBehindPack(r, racers, track));
   }
+
+  updateTraffic(traffic, track, dt);
+  trafficBySegment = indexBySegment(traffic, track);
 
   // Punches and kicks land. Hits on the player shake the screen and show a popup.
   const events = updateCombat(racers, track, dt);
@@ -126,6 +135,7 @@ function drawPlayer() {
 // Each visible segment draws its scenery and any rivals in it, then the road moves on.
 function drawSegment(c2, seg, cameraY) {
   drawSegmentScenery(c2, seg, track, cam, cameraY);
+  drawSegmentTraffic(c2, seg, track, cam, cameraY, traffic, trafficBySegment);
   drawSegmentRivals(c2, seg, track, cam, cameraY, rivals, rivalsBySegment, PLAYER_AHEAD);
 }
 

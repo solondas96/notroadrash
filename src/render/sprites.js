@@ -90,6 +90,49 @@ export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0, wobble = 0, 
   ctx.restore();
 }
 
+// A car, seen from behind (cars going your way, red tail lights) or from the front (oncoming,
+// headlights). Origin: ground level at the middle of the car.
+export function drawCar(ctx, car, x, y, pxHeight) {
+  if (pxHeight < 1) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pxHeight / 100, pxHeight / 100);
+
+  const glass = '#9fd3e6';
+  const wheel = '#17171a';
+  const body = car.color;
+  switch (car.type) {
+    case 'van':
+      ctx.fillStyle = body;
+      ctx.fillRect(-45, -100, 90, 88);
+      ctx.fillStyle = glass;
+      ctx.fillRect(-40, -94, 80, 22);
+      break;
+    case 'pickup':
+      ctx.fillStyle = body;
+      ctx.fillRect(-42, -84, 46, 52);     // cab
+      ctx.fillStyle = '#4a4a52';
+      ctx.fillRect(6, -62, 38, 30);       // bed
+      ctx.fillStyle = glass;
+      ctx.fillRect(-38, -80, 38, 20);
+      break;
+    default: // sedan
+      ctx.fillStyle = body;
+      ctx.fillRect(-45, -62, 90, 40);
+      ctx.fillRect(-30, -96, 60, 36);     // cabin
+      ctx.fillStyle = glass;
+      ctx.fillRect(-26, -92, 52, 26);
+  }
+
+  ctx.fillStyle = wheel;
+  ctx.fillRect(-44, -22, 18, 22);
+  ctx.fillRect(26, -22, 18, 22);
+  ctx.fillStyle = car.oncoming ? '#fff6c0' : '#ff3b30';
+  ctx.fillRect(-42, -50, 10, 6);
+  ctx.fillRect(32, -50, 10, 6);
+  ctx.restore();
+}
+
 // Dust puffs behind the bike. Only drawn when the caller says so (off-road and moving).
 //   amount 0..1, how strong the dust is
 export function drawDust(ctx, x, y, amount) {
