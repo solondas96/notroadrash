@@ -174,6 +174,19 @@ export const CONFIG = {
     messageSeconds: 1.4,   // how long a message like GO! or FINISH! stays on screen
   },
 
+  // Sound. Everything is synthesised, nothing is loaded from files. M mutes.
+  audio: {
+    master: 0.6,           // overall volume
+    engineLow: 55,         // engine pitch at standstill, Hz
+    engineHigh: 150,       // engine pitch at top speed, Hz
+    engineVolume: 0.06,    // engine loudness
+    punch: 0.35,           // hit sound volumes
+    kick: 0.45,
+    crash: 0.6,
+    graze: 0.2,
+    beep: 0.15,
+  },
+
   colors: {
     skyTop: '#141537',
     skyMid: '#5b2c55',
