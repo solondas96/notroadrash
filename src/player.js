@@ -2,13 +2,15 @@ import { CONFIG } from './config.js';
 import { clamp, wrap } from './util.js';
 
 // The player's bike.
-//   z      distance along the track, world units (wraps every lap)
+//   z         position on the track, world units (wraps every lap)
+//   distance  total distance travelled, never wrapped
 //   x      sideways position in road half-widths: 0 = centre, -1/+1 = road edges
 //   speed  world units per second
 //   lean   -1 (full left) .. +1 (full right), eased toward the steering input
 export function createPlayer() {
   return {
     z: 0,
+    distance: 0,
     x: 0,
     speed: 0,
     lean: 0,
@@ -62,6 +64,7 @@ export function updatePlayer(p, track, controls, dt) {
   p.lean += (targetLean - p.lean) * Math.min(1, cfg.leanRate * dt);
 
   // --- Move forward ---
+  p.distance += p.speed * dt;
   p.z = wrap(p.z + p.speed * dt, track.length);
-  p.wheelSpin = (p.wheelSpin + p.speed * dt * 0.004) % 2;
+  p.wheelSpin = (p.wheelSpin + p.speed * dt * 0.002) % 1; // tread phase, 0..1
 }

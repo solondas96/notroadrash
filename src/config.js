@@ -24,10 +24,12 @@ export const CONFIG = {
 
   camera: {
     height: 1000,        // camera height above the road, world units
-    fieldOfView: 100,    // degrees
+    fieldOfView: 100,    // degrees. Everything about projection follows from this.
     drawDistance: 300,   // segments drawn ahead of the camera
-    // Projection factor derived from the field of view (classic pseudo-3D formula).
-    depth: 1 / Math.tan(((100 / 2) * Math.PI) / 180),
+    // Projection factor (how big things look at a given distance), derived from fieldOfView.
+    get depth() {
+      return 1 / Math.tan(((this.fieldOfView / 2) * Math.PI) / 180);
+    },
   },
 
   player: {
@@ -38,13 +40,14 @@ export const CONFIG = {
     coast: 900,            // slowdown with no input
     steer: 1.6,            // sideways speed at full steering authority, in road half-widths per second
     steerFullAt: 0.35,     // fraction of max speed where steering reaches full strength
-    centrifugal: 2.0,      // how hard curves push you outward (scales with speed squared)
+    centrifugal: 3,        // how hard curves push you outward (scales with speed squared)
     offRoadMaxFraction: 0.4, // top speed off the road, as a fraction of maxSpeed
     offRoadDecel: 9000,    // how fast you slow down to the off-road cap
     maxX: 2.4,             // furthest you can get from the road centre, in road half-widths
     leanRate: 6,           // how fast the bike leans into a turn (per second)
     maxLean: 0.38,         // biggest lean angle, radians
     shake: 3,              // camera shake off-road at full speed, pixels
+    bikeBottom: 24,        // pixels from the bottom of the screen to where the bike touches the road
   },
 
   // Speed shown on screen = world speed * this factor (so top speed reads 180).

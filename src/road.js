@@ -22,8 +22,8 @@ export function renderRoad(ctx, track, cam) {
 
   // Which segment the camera is on, and how far through it (0..1).
   const base = Math.floor(cam.z / segLen);
-  // The road height under the camera, plus the camera's height above it.
-  const cameraY = roadHeightAt(track, cam.z) + camHeight;
+  // The camera's height follows the road under the bike (cam.groundZ), not the camera's own spot.
+  const cameraY = roadHeightAt(track, cam.groundZ) + camHeight;
 
   // 1. Project each segment, near to far.
   // roadX is the sideways position of the road centre at the current edge. Each segment adds the
@@ -46,13 +46,14 @@ export function renderRoad(ctx, track, cam) {
     // cam.x moves the view sideways across the road (the player's lateral position in M2+).
     const p1 = project(xNear - cam.x, track.height[idx], nearZ, cameraY);
     const p2 = project(xFar - cam.x, track.height[(k + 1) % N], farZ, cameraY);
-    segs[n] = { p1, p2, idx, visible: false };
+    segs[n] = { p1, p2, idx, visible: false, clipY: H };
   }
 
   // 2. Hill clipping: near to far, keep the highest edge seen so far.
   let clipY = H;
   for (let n = 0; n < drawDistance; n++) {
     const s = segs[n];
+    s.clipY = clipY; // the highest edge seen before this segment (used for sprite clipping too)
     if (s.p2.y < clipY) {
       s.visible = true;
       clipY = s.p2.y;
@@ -64,6 +65,8 @@ export function renderRoad(ctx, track, cam) {
     const s = segs[n];
     if (s.visible) drawSegment(ctx, s.p1, s.p2, s.idx);
   }
+
+  return segs;
 }
 
 // The road's height at any distance z along the track, blended between segment edges.
@@ -84,7 +87,8 @@ export function project(worldX, worldY, z, cameraY) {
   const scale = CONFIG.camera.depth / z; // things further away shrink
   return {
     x: W / 2 + scale * worldX * (W / 2),
-    y: H / 2 - scale * (worldY - cameraY) * (H / 2), // higher than the camera = smaller y
+    // Rounded so neighbouring bands share exact edges (no sandy hairlines between them).
+    y: Math.round(H / 2 - scale * (worldY - cameraY) * (H / 2)), // higher than the camera = smaller y
     w: scale * CONFIG.road.halfWidth * (W / 2),
   };
 }

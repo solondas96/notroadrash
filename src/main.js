@@ -6,12 +6,21 @@ import { renderRoad } from './road.js';
 import { renderBackground } from './render/background.js';
 import { drawPlayerBike, drawDust } from './render/sprites.js';
 import { createPlayer, updatePlayer } from './player.js';
+import { wrap } from './util.js';
 
-// Entry point. M2: the player's bike. Steer, throttle, brake, drift on curves and slow off-road.
+// Entry point. M2 fixes: the bike sits at the right place on the track, and the camera follows it.
 
 const { width: W, height: H } = CONFIG.screen;
+const { depth, height: camHeight } = CONFIG.camera;
 
-// --- Canvas setup: fixed internal resolution, scaled to fit with crisp pixels ---
+// The bike is drawn at a fixed row on screen. A road point at distance z projects to
+//   screenY = H/2 + depth * camHeight * (H/2) / z
+// so solving for z gives the distance from the camera to the bike's contact point.
+// The camera is placed that far behind the bike's real position.
+const BIKE_Y = H - CONFIG.player.bikeBottom;
+const PLAYER_AHEAD = (depth * camHeight * (H / 2)) / (BIKE_Y - H / 2);
+
+// --- Canvas setup: fixed internal resolution, scaled to fit the window (keeps 16:9) ---
 const canvas = document.getElementById('game');
 canvas.width = W;
 canvas.height = H;
@@ -19,11 +28,10 @@ const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
 
 function fitToWindow() {
-  const fit = Math.min(window.innerWidth / W, window.innerHeight / H);
-  // Whole-number scaling keeps pixels sharp. Only drop to fractions when the window is too small.
-  const scale = fit >= 1 ? Math.floor(fit) : fit;
-  canvas.style.width = `${Math.floor(W * scale)}px`;
-  canvas.style.height = `${Math.floor(H * scale)}px`;
+  // Scale to the largest size that fits, without rounding down to whole pixels.
+  const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+  canvas.style.width = `${W * scale}px`;
+  canvas.style.height = `${H * scale}px`;
 }
 window.addEventListener('resize', fitToWindow);
 fitToWindow();
@@ -31,10 +39,10 @@ fitToWindow();
 // --- Game state ---
 const track = buildTrack();
 const player = createPlayer();
-const cam = { z: 0, x: 0, height: CONFIG.camera.height };
+const cam = { z: 0, groundZ: 0, x: 0, height: camHeight };
 const bgState = { scroll: 0 };
 const c = CONFIG.controls;
-let shakeTime = 0;  // seconds of camera shake left
+let shakeTime = 0;   // seconds of camera shake left
 let shakeAmount = 0;
 
 function update(dt) {
@@ -45,19 +53,21 @@ function update(dt) {
   };
   updatePlayer(player, track, controls, dt);
 
-  // The camera follows the bike: the same position and lateral offset.
-  cam.z = player.z;
+  // The camera sits PLAYER_AHEAD behind the bike, so the bike appears at the bottom of the screen.
+  cam.z = wrap(player.z - PLAYER_AHEAD, track.length);
+  // The camera's height follows the road under the bike, so the tyres stay on the road over hills.
+  cam.groundZ = player.z;
   cam.x = player.x * CONFIG.road.halfWidth;
 
-  // Off-road shake, and the mountains drift opposite to the bend under the bike.
   if (player.offRoad) {
     shakeTime = 0.1;
     shakeAmount = CONFIG.player.shake * (player.speed / CONFIG.player.maxSpeed);
   }
   shakeTime = Math.max(0, shakeTime - dt);
 
+  // The mountains and sun move with the bend. On a right bend (positive curve) they slide left.
   const segIndex = Math.floor(player.z / track.segmentLength) % track.count;
-  bgState.scroll -= track.curve[segIndex] * player.speed * dt * 0.01;
+  bgState.scroll += track.curve[segIndex] * player.speed * dt * 0.01;
 
   input.endFrame();
 }
@@ -78,7 +88,6 @@ function drawHud() {
 }
 
 function render() {
-  // Shake the whole frame a little when riding off the road.
   const shake = shakeTime > 0 ? (Math.random() - 0.5) * 2 * shakeAmount : 0;
   ctx.save();
   ctx.translate(shake, shake * 0.5);
@@ -86,11 +95,14 @@ function render() {
   renderBackground(ctx, bgState.scroll);
   renderRoad(ctx, track, cam);
 
-  // The bike sits at the bottom middle of the screen. Its x follows the lateral position.
-  const bikeX = W / 2 + player.x * (W * 0.25);
-  const bikeY = H - 24;
-  drawPlayerBike(ctx, bikeX, bikeY, 2.2, player.lean, player.wheelSpin);
-  drawDust(ctx, bikeX, bikeY, player.offRoad ? 0.6 : 0);
+  // The bike stays in the middle of the screen. Its lateral position is shown by the camera,
+  // so the bike touches the road edge on screen exactly when player.x is +/-1.
+  const bikeX = W / 2;
+  drawPlayerBike(ctx, bikeX, BIKE_Y, 2.2, player.lean, player.wheelSpin);
+
+  // Dust only when off-road AND moving.
+  const dusty = player.offRoad && player.speed > CONFIG.player.maxSpeed * 0.05;
+  drawDust(ctx, bikeX, BIKE_Y, dusty ? 0.6 : 0);
 
   ctx.restore();
   drawHud();

@@ -45,7 +45,7 @@ function drawSun(ctx, scroll) {
   const sunX = wrap(W * 0.7 - scroll * 0.5, W);
   const sunY = HORIZON - 16;
 
-  for (const x of [sunX, sunX - W]) {
+  for (const x of [sunX - W, sunX, sunX + W]) {
     // Soft glow behind the disc.
     const glow = ctx.createRadialGradient(x, sunY, 4, x, sunY, 70);
     glow.addColorStop(0, c.sunGlow);

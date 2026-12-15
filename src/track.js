@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { seededRandom } from './util.js';
 
 // Builds the track once at startup. The track is a loop of segments. Each segment has:
-//   curve[i]  - how much the road bends at that segment (0 = straight, + and - = left/right)
+//   curve[i]  - how much the road bends at that segment (0 = straight, + bends right, - bends left)
 //   height[i] - the road's world height at that segment (hills)
 // Sections (straights, curves, hills) are placed randomly from a seed, so the layout is repeatable.
 export function buildTrack() {
