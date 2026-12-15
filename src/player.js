@@ -1,12 +1,13 @@
 import { CONFIG } from './config.js';
 import { clamp, wrap } from './util.js';
 
-// The player's bike.
-//   z         position on the track, world units (wraps every lap)
+// The player's bike. A "racer" is any bike-like object (the player now, rivals in M4).
+//   z         position on the track, world units (the bike's front; wraps every lap)
 //   distance  total distance travelled, never wrapped
-//   x      sideways position in road half-widths: 0 = centre, -1/+1 = road edges
-//   speed  world units per second
-//   lean   -1 (full left) .. +1 (full right), eased toward the steering input
+//   x         sideways in road half-widths: 0 = centre, -1/+1 = road edges
+//   speed     world units per second
+//   lean      -1..1, eased toward the steering input (visual only)
+//   state     'riding' or 'crashed'
 export function createPlayer() {
   return {
     z: 0,
@@ -15,10 +16,18 @@ export function createPlayer() {
     speed: 0,
     lean: 0,
     offRoad: false,
-    wheelSpin: 0, // rear tyre animation phase
+    wheelSpin: 0,                              // tread phase, 0..1 (visual)
+    maxSpeed: CONFIG.player.maxSpeed,
+    hitHalfWidth: CONFIG.player.hitHalfWidth,
+    state: 'riding',
+    crashTime: 0,                              // seconds since the crash
+    invulnTime: 0,                             // seconds of blinking invulnerability left
   };
 }
 
+// Works out speed, steering and lean for this step. Returns the distance the racer WANTS to
+// travel this step. The caller decides how much is allowed (see collision.js) and then calls
+// advanceRacer().
 // controls: { throttle: bool, brake: bool, steer: -1 | 0 | 1 }
 export function updatePlayer(p, track, controls, dt) {
   const cfg = CONFIG.player;
@@ -50,12 +59,10 @@ export function updatePlayer(p, track, controls, dt) {
   p.x += controls.steer * cfg.steer * authority * dt;
 
   // --- Curves push you outward ---
-  // Like a real corner, the push grows with speed squared (v^2 / r). A positive curve bends
-  // right, so it pushes you left (negative x). At top speed on the sharpest bends this is
-  // about as strong as full steering, so you have to ease off to hold the line.
+  // Like a real corner, the push grows with speed squared. A positive curve bends right, so it
+  // pushes you left (negative x).
   const seg = Math.floor(p.z / track.segmentLength) % track.count;
   p.x -= track.curve[seg] * cfg.centrifugal * speedPct * speedPct * dt;
-
   p.x = clamp(p.x, -cfg.maxX, cfg.maxX);
 
   // --- Lean (visual only) ---
@@ -63,8 +70,12 @@ export function updatePlayer(p, track, controls, dt) {
   const targetLean = controls.steer * Math.min(1, authority * 1.2);
   p.lean += (targetLean - p.lean) * Math.min(1, cfg.leanRate * dt);
 
-  // --- Move forward ---
-  p.distance += p.speed * dt;
-  p.z = wrap(p.z + p.speed * dt, track.length);
-  p.wheelSpin = (p.wheelSpin + p.speed * dt * 0.002) % 1; // tread phase, 0..1
+  return p.speed * dt;
+}
+
+// Moves a racer forward along the track by `move` world units. Only ever forward.
+export function advanceRacer(racer, track, move) {
+  racer.distance += move;
+  racer.z = wrap(racer.z + move, track.length);
+  racer.wheelSpin = (racer.wheelSpin + move * 0.002) % 1;
 }

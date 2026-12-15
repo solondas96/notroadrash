@@ -52,6 +52,7 @@ export const CONFIG = {
     maxLean: 0.38,         // biggest lean angle, radians
     shake: 3,              // camera shake off-road at full speed, pixels
     bikeBottom: 24,        // pixels from the bottom of the screen to where the bike touches the road
+    hitHalfWidth: 0.1,     // the bike's half-width for hitting things, in road half-widths
   },
 
   // Speed shown on screen = world speed * this factor (so top speed reads 180).
@@ -65,6 +66,32 @@ export const CONFIG = {
     pause: ['KeyP', 'Escape'],
     confirm: ['Enter'],
     mute: ['KeyM'],
+  },
+
+  // A racer that crashes lies on the ground for this long, then respawns.
+  crash: {
+    seconds: 2,            // time on the ground before respawning
+    respawnSpeed: 0.25,    // respawn at this fraction of max speed
+    invulnSeconds: 1.5,    // blinking, untouchable time after respawning
+    shake: 4,              // screen shake at impact, pixels
+    shakeSeconds: 0.35,    // how long the impact shake lasts
+  },
+
+  scenery: {
+    seed: 4096,            // its own seed, so the road layout doesn't change when this does
+    clearSegments: 40,     // no scenery in the first segments, so the start stays clear
+    density: 0.1,          // chance per segment of a roadside object (scaled by the density patches)
+    sharpBend: 0.5,        // curves stronger than this count as sharp
+    warnLead: 12,          // segments before a sharp bend where its warning sign stands
+    reachChance: 0.5,      // chance an object sits within reach (|x| 1.25 to 2.2) instead of further out
+    crashSpeed: 3000,      // hitting something faster than this (world units/s) is a crash
+    bumpSpeed: 0.12,       // after a slow bump, speed drops to this fraction of max
+    types: {
+      cactus: { weight: 3, worldHeight: 240, halfWidth: 0.14, length: 110, solid: true },
+      rock:   { weight: 2, worldHeight: 90,  halfWidth: 0.18, length: 120, solid: true },
+      sign:   { weight: 1, worldHeight: 200, halfWidth: 0.1,  length: 60,  solid: true },
+      bush:   { weight: 2, worldHeight: 70,  halfWidth: 0,    length: 0,   solid: false },
+    },
   },
 
   colors: {

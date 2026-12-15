@@ -4,11 +4,14 @@ import { startLoop } from './loop.js';
 import { buildTrack } from './track.js';
 import { renderRoad } from './road.js';
 import { renderBackground } from './render/background.js';
-import { drawPlayerBike, drawDust } from './render/sprites.js';
-import { createPlayer, updatePlayer } from './player.js';
-import { wrap } from './util.js';
+import { drawBike, drawRider, drawDust } from './render/sprites.js';
+import { drawSegmentScenery } from './render/scenery.js';
+import { createPlayer, updatePlayer, advanceRacer } from './player.js';
+import { resolveSceneryContact } from './collision.js';
+import { updateRacerState } from './crash.js';
+import { createCamera, followRacer, addShake, updateCamera, shakeOffset } from './camera.js';
 
-// Entry point. M2 fixes: the bike sits at the right place on the track, and the camera follows it.
+// Entry point. M3: roadside scenery, collisions, crash and respawn.
 
 const { width: W, height: H } = CONFIG.screen;
 const { depth, height: camHeight } = CONFIG.camera;
@@ -16,7 +19,6 @@ const { depth, height: camHeight } = CONFIG.camera;
 // The bike is drawn at a fixed row on screen. A road point at distance z projects to
 //   screenY = H/2 + depth * camHeight * (H/2) / z
 // so solving for z gives the distance from the camera to the bike's contact point.
-// The camera is placed that far behind the bike's real position.
 const BIKE_Y = H - CONFIG.player.bikeBottom;
 const PLAYER_AHEAD = (depth * camHeight * (H / 2)) / (BIKE_Y - H / 2);
 
@@ -39,37 +41,52 @@ fitToWindow();
 // --- Game state ---
 const track = buildTrack();
 const player = createPlayer();
-const cam = { z: 0, groundZ: 0, x: 0, height: camHeight };
+const cam = createCamera();
 const bgState = { scroll: 0 };
 const c = CONFIG.controls;
-let shakeTime = 0;   // seconds of camera shake left
-let shakeAmount = 0;
 
 function update(dt) {
-  const controls = {
-    throttle: input.isDown(...c.throttle),
-    brake: input.isDown(...c.brake),
-    steer: (input.isDown(...c.right) ? 1 : 0) - (input.isDown(...c.left) ? 1 : 0),
-  };
-  updatePlayer(player, track, controls, dt);
+  if (player.state === 'riding') {
+    const controls = {
+      throttle: input.isDown(...c.throttle),
+      brake: input.isDown(...c.brake),
+      steer: (input.isDown(...c.right) ? 1 : 0) - (input.isDown(...c.left) ? 1 : 0),
+    };
+    const want = updatePlayer(player, track, controls, dt);
+    const { move, crashed } = resolveSceneryContact(player, track, want);
+    advanceRacer(player, track, move);
 
-  // The camera sits PLAYER_AHEAD behind the bike, so the bike appears at the bottom of the screen.
-  cam.z = wrap(player.z - PLAYER_AHEAD, track.length);
-  // The camera's height follows the road under the bike, so the tyres stay on the road over hills.
-  cam.groundZ = player.z;
-  cam.x = player.x * CONFIG.road.halfWidth;
-
-  if (player.offRoad) {
-    shakeTime = 0.1;
-    shakeAmount = CONFIG.player.shake * (player.speed / CONFIG.player.maxSpeed);
+    if (crashed) {
+      addShake(cam, CONFIG.crash.shake, CONFIG.crash.shakeSeconds);
+    } else if (player.offRoad) {
+      addShake(cam, CONFIG.player.shake * (player.speed / CONFIG.player.maxSpeed), 0.1);
+    }
   }
-  shakeTime = Math.max(0, shakeTime - dt);
+  // Runs for every state: counts down invulnerability, and handles the crash timer and respawn.
+  updateRacerState(player, dt);
+
+  updateCamera(cam, dt);
+  followRacer(cam, player, track.length, PLAYER_AHEAD);
 
   // The mountains and sun move with the bend. On a right bend (positive curve) they slide left.
   const segIndex = Math.floor(player.z / track.segmentLength) % track.count;
   bgState.scroll += track.curve[segIndex] * player.speed * dt * 0.01;
 
   input.endFrame();
+}
+
+// Draws the bike and rider. Blinks while invulnerable, and tumbles during a crash.
+function drawRacer() {
+  const blinkOff = player.invulnTime > 0 && Math.floor(player.invulnTime * 10) % 2 === 1;
+  if (!blinkOff) {
+    const tumble = player.state === 'crashed' ? Math.min(1, player.crashTime / CONFIG.crash.seconds) : 0;
+    const pose = { lean: player.lean, treadPhase: player.wheelSpin, tumble };
+    drawBike(ctx, W / 2, BIKE_Y, 2.2, pose);
+    drawRider(ctx, W / 2, BIKE_Y, 2.2, pose);
+  }
+  // Dust only when off-road AND moving.
+  const dusty = player.state === 'riding' && player.offRoad && player.speed > CONFIG.player.maxSpeed * 0.05;
+  drawDust(ctx, W / 2, BIKE_Y, dusty ? 0.6 : 0);
 }
 
 // --- HUD (temporary, plain text. A proper HUD arrives in M8.) ---
@@ -83,28 +100,22 @@ function drawHud() {
   ctx.fillRect(4, 4, 200, 30);
   ctx.fillStyle = '#ffffff';
   ctx.font = '10px monospace';
-  ctx.fillText(`speed ${kmh} km/h  fps ${fps}`, 8, 16);
+  const status = player.state === 'crashed' ? '  CRASHED' : '';
+  ctx.fillText(`speed ${kmh} km/h  fps ${fps}${status}`, 8, 16);
   ctx.fillText(`W/S throttle-brake   A/D steer`, 8, 28);
 }
 
 function render() {
-  // Whole pixels only: fractional offsets bring back the seams between road bands.
-  const shakeX = shakeTime > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeAmount) : 0;
-  const shakeY = shakeTime > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeAmount * 0.5) : 0;
+  const shake = shakeOffset(cam);
   ctx.save();
-  ctx.translate(shakeX, shakeY);
+  ctx.translate(shake.x, shake.y);
 
   renderBackground(ctx, bgState.scroll);
-  renderRoad(ctx, track, cam);
-
-  // The bike stays in the middle of the screen. Its lateral position is shown by the camera,
-  // so the bike touches the road edge on screen exactly when player.x is +/-1.
-  const bikeX = W / 2;
-  drawPlayerBike(ctx, bikeX, BIKE_Y, 2.2, player.lean, player.wheelSpin);
-
-  // Dust only when off-road AND moving.
-  const dusty = player.offRoad && player.speed > CONFIG.player.maxSpeed * 0.05;
-  drawDust(ctx, bikeX, BIKE_Y, dusty ? 0.6 : 0);
+  renderRoad(ctx, track, cam, {
+    bikeDistance: PLAYER_AHEAD,
+    drawScenery: (c2, seg, cameraY) => drawSegmentScenery(c2, seg, track, cam, cameraY),
+    drawBike: drawRacer,
+  });
 
   ctx.restore();
   drawHud();

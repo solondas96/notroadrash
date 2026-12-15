@@ -13,16 +13,20 @@ const { width: W, height: H, overscan: OVER } = CONFIG.screen;
 
 // Edges closer than this (world units) are clamped. This avoids dividing by ~0, which would
 // make a huge, broken polygon. Anything this close is below the bottom of the screen anyway.
-const NEAR_Z = 50;
+export const NEAR_Z = 50;
 
-export function renderRoad(ctx, track, cam) {
+// layers lets the caller draw things in the right place in the road's painting order:
+//   bikeDistance                    distance from the camera to the bike
+//   drawScenery(ctx, seg, cameraY)  called after each visible segment, for objects in that segment
+//   drawBike()                      called once, right after the segment the bike is in
+export function renderRoad(ctx, track, cam, layers) {
   const { segmentLength: segLen } = track;
   const { drawDistance, height: camHeight } = CONFIG.camera;
   const N = track.count;
 
-  // Which segment the camera is on, and how far through it (0..1).
+  // Which segment the camera is on.
   const base = Math.floor(cam.z / segLen);
-  // The camera's height follows the road under the bike (cam.groundZ), not the camera's own spot.
+  // The camera's height follows the road under the racer (cam.groundZ), plus its own height.
   const cameraY = roadHeightAt(track, cam.groundZ) + camHeight;
 
   // 1. Project each segment, near to far.
@@ -35,38 +39,52 @@ export function renderRoad(ctx, track, cam) {
     const k = base + n;          // unwrapped segment number, so edges keep growing forward
     const idx = k % N;           // which segment of the loop it is
 
-    const nearZ = Math.max(k * segLen - cam.z, NEAR_Z);
-    const farZ = Math.max((k + 1) * segLen - cam.z, NEAR_Z);
+    const dNear = k * segLen - cam.z;
+    const dFar = (k + 1) * segLen - cam.z;
+    const nearZ = Math.max(dNear, NEAR_Z);
+    const farZ = Math.max(dFar, NEAR_Z);
 
     const xNear = roadX;
     roadX += slope;
     const xFar = roadX;
     slope += track.curve[idx];
 
-    // cam.x moves the view sideways across the road (the player's lateral position in M2+).
+    // cam.x moves the view sideways across the road (the racer's lateral position).
     const p1 = project(xNear - cam.x, track.height[idx], nearZ, cameraY);
     const p2 = project(xFar - cam.x, track.height[(k + 1) % N], farZ, cameraY);
-    segs[n] = { p1, p2, idx, visible: false, clipY: H };
+    segs[n] = {
+      p1, p2, idx, visible: false, clipY: H,
+      xNear, xFar,   // road centre x at each edge, before the camera offset (for scenery)
+      dNear, dFar,   // real distance from the camera to each edge, unclamped (for scenery)
+    };
   }
 
-  // 2. Hill clipping: near to far, keep the highest edge seen so far.
+  // 2. Hill clipping: near to far, keep the highest edge seen so far. Each segment also records
+  // that line (clipY), so sprites in it can be clipped the same way.
   let clipY = H;
   for (let n = 0; n < drawDistance; n++) {
     const s = segs[n];
-    s.clipY = clipY; // the highest edge seen before this segment (used for sprite clipping too)
+    s.clipY = clipY;
     if (s.p2.y < clipY) {
       s.visible = true;
       clipY = s.p2.y;
     }
   }
 
-  // 3. Paint far to near.
+  // 3. Paint far to near. Each segment's objects are painted right after its ground, so nearer
+  // ground covers them. The bike goes in after the segment it is in, and before the nearer ones.
+  let bikeDrawn = false;
   for (let n = drawDistance - 1; n >= 0; n--) {
     const s = segs[n];
-    if (s.visible) drawSegment(ctx, s.p1, s.p2, s.idx);
+    if (s.visible) {
+      drawSegment(ctx, s.p1, s.p2, s.idx);
+      layers.drawScenery(ctx, s, cameraY);
+    }
+    if (!bikeDrawn && s.dNear <= layers.bikeDistance) {
+      layers.drawBike();
+      bikeDrawn = true;
+    }
   }
-
-  return segs;
 }
 
 // The road's height at any distance z along the track, blended between segment edges.
@@ -112,7 +130,7 @@ function drawSegment(ctx, p1, p2, idx) {
   const { rumbleWidth, laneWidth } = CONFIG.road;
   const light = Math.floor(idx / 3) % 2 === 0;
 
-  // Grass, full width.
+  // Grass, full width plus the overscan, so shaking never shows an edge.
   fillBand(ctx, light ? c.grassLight : c.grassDark, -OVER, W + OVER, p1.y, -OVER, W + OVER, p2.y);
 
   // Rumble strips just outside the road edges.
