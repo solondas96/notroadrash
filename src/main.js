@@ -8,16 +8,21 @@ import { drawBike, drawRider, drawDust } from './render/sprites.js';
 import { drawSegmentScenery } from './render/scenery.js';
 import { drawSegmentRivals, racerPose } from './render/racers.js';
 import { drawSegmentTraffic } from './render/traffic.js';
-import { createTraffic, updateTraffic, resolveTrafficContact } from './traffic.js';
 import { drawPopups } from './render/effects.js';
+import { drawTitle, drawCountdown, drawMessage, drawPaused, drawResults } from './render/overlay.js';
 import { createRacer, driveRacer, advanceRacer } from './player.js';
 import { resolveSceneryContact } from './collision.js';
 import { updateRacerState } from './crash.js';
 import { createRivals, updateRival, placeBehindPack, indexBySegment, racePosition } from './rival.js';
 import { startAttack, reachSide, updateCombat, spawnPopups, updatePopups, popups } from './combat.js';
+import { createTraffic, updateTraffic, resolveTrafficContact } from './traffic.js';
 import { createCamera, followRacer, addShake, updateCamera, shakeOffset } from './camera.js';
+import {
+  createRace, beginCountdown, tickCountdown, tickMessage, flash,
+  lapOf, markFinishes, buildResults, formatTime,
+} from './race.js';
 
-// Entry point. M6: traffic. Cars going your way and oncoming cars.
+// Entry point. M7: the race flow. Title, countdown, a two-lap race, pause and results.
 
 const { width: W, height: H } = CONFIG.screen;
 const { depth, height: camHeight } = CONFIG.camera;
@@ -46,16 +51,26 @@ fitToWindow();
 
 // --- Game state ---
 const track = buildTrack();
-const player = createRacer();
-const rivals = createRivals(track);
-const cam = createCamera();
-let rivalsBySegment = indexBySegment(rivals, track);
-const traffic = createTraffic(track);
-let trafficBySegment = indexBySegment(traffic, track);
+const GOAL = CONFIG.race.laps * track.length; // the player's distance at the finish line
+const race = createRace();
 const bgState = { scroll: 0 };
 const c = CONFIG.controls;
 
-function update(dt) {
+// The world: everything on the track. Rebuilt for each race.
+let player, rivals, traffic, cam, rivalsBySegment, trafficBySegment;
+
+function resetWorld() {
+  player = createRacer();
+  rivals = createRivals(track);
+  traffic = createTraffic(track);
+  cam = createCamera();
+  rivalsBySegment = indexBySegment(rivals, track);
+  trafficBySegment = indexBySegment(traffic, track);
+}
+resetWorld();
+
+// One step of racing: controls, movement, contact, combat and finish checks.
+function stepRace(dt) {
   const racers = [player, ...rivals];
 
   if (player.state === 'riding') {
@@ -76,6 +91,7 @@ function update(dt) {
 
     if (crashed || car.crashed) {
       addShake(cam, CONFIG.crash.shake, CONFIG.crash.shakeSeconds);
+      flash(race, 'CRASH!');
     } else if (player.offRoad) {
       addShake(cam, CONFIG.player.shake * (player.speed / CONFIG.player.maxSpeed), 0.1);
     }
@@ -116,10 +132,49 @@ function update(dt) {
   const segIndex = Math.floor(player.z / track.segmentLength) % track.count;
   bgState.scroll += track.curve[segIndex] * player.speed * dt * 0.01;
 
+  // Race progress: laps, the final-lap message, and the finish.
+  race.time += dt;
+  const lap = lapOf(player.distance, track.length);
+  if (lap > race.lap) {
+    race.lap = lap;
+    if (lap === CONFIG.race.laps) flash(race, 'FINAL LAP');
+  }
+  markFinishes(racers, race, GOAL);
+  if (player.finishTime !== null) {
+    flash(race, 'FINISH!');
+    race.results = buildResults(racers);
+    race.phase = 'results';
+  }
+}
+
+function update(dt) {
+  switch (race.phase) {
+    case 'title':
+    case 'results':
+      if (input.wasPressed(...c.confirm)) {
+        resetWorld();
+        beginCountdown(race);
+      }
+      break;
+    case 'countdown':
+      tickCountdown(race, dt); // the world was set up before the countdown, so the race just begins
+      break;
+    case 'paused':
+      if (input.wasPressed(...c.pause)) race.phase = 'race';
+      break;
+    case 'race':
+      if (input.wasPressed(...c.pause)) {
+        race.phase = 'paused';
+      } else {
+        stepRace(dt);
+      }
+      break;
+  }
+  tickMessage(race, dt);
   input.endFrame();
 }
 
-// Draws the player's bike and rider. Blinks while invulnerable, and tumbles during a crash.
+// Draws the bike and rider. Blinks while invulnerable, and tumbles during a crash.
 function drawPlayer() {
   const blinkOff = player.invulnTime > 0 && Math.floor(player.invulnTime * 10) % 2 === 1;
   if (!blinkOff) {
@@ -132,14 +187,14 @@ function drawPlayer() {
   drawDust(ctx, W / 2, BIKE_Y, dusty ? 0.6 : 0);
 }
 
-// Each visible segment draws its scenery and any rivals in it, then the road moves on.
+// Each visible segment draws its scenery, traffic and rivals in it, then the road moves on.
 function drawSegment(c2, seg, cameraY) {
   drawSegmentScenery(c2, seg, track, cam, cameraY);
   drawSegmentTraffic(c2, seg, track, cam, cameraY, traffic, trafficBySegment);
   drawSegmentRivals(c2, seg, track, cam, cameraY, rivals, rivalsBySegment, PLAYER_AHEAD);
 }
 
-// --- HUD (temporary, plain text. A proper HUD arrives in M8.) ---
+// --- HUD: position, lap, race time, speed and health ---
 let frameCount = 0;
 let fps = 0;
 let fpsTimer = performance.now();
@@ -148,12 +203,22 @@ function drawHud() {
   const kmh = Math.round(player.speed * CONFIG.speedToKmh);
   const pos = racePosition(player, rivals);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.fillRect(4, 4, 300, 30);
+  ctx.fillRect(4, 4, 232, 18);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 10px monospace';
+  ctx.fillText(`P${pos}/${rivals.length + 1}   LAP ${race.lap}/${CONFIG.race.laps}   ${formatTime(race.time)}`, 8, 16);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.fillRect(4, H - 22, 200, 18);
   ctx.fillStyle = '#ffffff';
   ctx.font = '10px monospace';
   const status = player.state === 'crashed' ? '  CRASHED' : '';
-  ctx.fillText(`P${pos}/${rivals.length + 1}  speed ${kmh} km/h  HP ${Math.round(player.health)}  fps ${fps}${status}`, 8, 16);
-  ctx.fillText(`W/S throttle-brake  A/D steer  J/K punch  L kick`, 8, 28);
+  ctx.fillText(`${kmh} km/h   HP ${Math.round(player.health)}${status}`, 8, H - 9);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.fillRect(W - 62, 4, 58, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(`fps ${fps}`, W - 56, 14);
 }
 
 function render() {
@@ -170,7 +235,27 @@ function render() {
   drawPopups(ctx, popups);
 
   ctx.restore();
-  drawHud();
+
+  switch (race.phase) {
+    case 'title':
+      drawTitle(ctx, W, H);
+      break;
+    case 'countdown':
+      drawCountdown(ctx, W, H, Math.max(1, Math.ceil(race.countdown)));
+      drawMessage(ctx, W, race.message, race.messageTime);
+      break;
+    case 'race':
+      drawHud();
+      drawMessage(ctx, W, race.message, race.messageTime);
+      break;
+    case 'paused':
+      drawHud();
+      drawPaused(ctx, W, H);
+      break;
+    case 'results':
+      drawResults(ctx, W, H, race.results);
+      break;
+  }
 
   frameCount++;
   const now = performance.now();

@@ -27,6 +27,7 @@ export function createRacer() {
     attack: null,                              // { kind, side, age, hit } while punching or kicking
     cooldown: 0,                               // seconds until the next attack
     wobble: 0,                                 // seconds of wobble left after a hit
+    finishTime: null,                          // race time at the finish line, once crossed
   };
 }
 

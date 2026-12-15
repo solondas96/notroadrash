@@ -99,7 +99,7 @@ export const CONFIG = {
 
   // AI rivals. Each one uses the same bike physics as the player, with its own personality.
   rivals: {
-    gapAhead: 400,         // distance from the start to the first rival, world units
+    gridStart: -400,       // the first rival starts this far behind the line (negative = behind), world units
     spacing: 240,          // distance between rivals at the start
     respawnGap: 400,       // a crashed rival respawns this far behind the rearmost racer
     rubberRange: 1500,     // distance gap at which the rubber band is at full strength
@@ -165,6 +165,13 @@ export const CONFIG = {
       pickup: { weight: 2, worldHeight: 130, halfWidth: 0.14, length: 230 },
     },
     colors: ['#c0392b', '#2e86de', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e'],
+  },
+
+  // Race flow.
+  race: {
+    laps: 2,               // laps to finish
+    countdown: 3,          // seconds of countdown before the start
+    messageSeconds: 1.4,   // how long a message like GO! or FINISH! stays on screen
   },
 
   colors: {

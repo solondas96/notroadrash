@@ -12,7 +12,7 @@ const cfg = CONFIG.rivals;
 export function createRivals(track) {
   return cfg.roster.map((skill, i) => {
     const racer = createRacer();
-    const distance = cfg.gapAhead + i * cfg.spacing;
+    const distance = cfg.gridStart - i * cfg.spacing; // a grid behind the line
     Object.assign(racer, {
       name: skill.name,
       palette: skill.palette,
