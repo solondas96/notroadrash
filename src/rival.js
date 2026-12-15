@@ -1,10 +1,11 @@
 import { CONFIG } from './config.js';
 import { createRacer, driveRacer } from './player.js';
+import { tryRivalAttack } from './combat.js';
 import { clamp, wrap } from './util.js';
 
 // AI rivals. Each rival is a racer (see player.js), driven by this file instead of the keyboard.
 // Rivals use the same bike physics as the player. Their personality comes from the roster in
-// config.js: top speed, how carefully they take corners, and how they weave across the road.
+// config.js: top speed, how carefully they take corners, how they weave, and how aggressive they are.
 
 const cfg = CONFIG.rivals;
 
@@ -36,14 +37,14 @@ function maxCurveAhead(track, z, segments) {
   return max;
 }
 
-// Decides one step of driving for a rival, and returns the distance it wants to travel.
-// playerDistance is used for the rubber band: rivals far behind speed up, rivals far ahead slow down.
-export function updateRival(rival, track, playerDistance, dt) {
+// Decides one step of driving for a rival, returns the distance it wants to travel, and maybe
+// starts an attack. `player` drives the rubber band: rivals far behind speed up, far ahead slow down.
+export function updateRival(rival, track, player, racers, dt) {
   rival.clock += dt;
   const { skill } = rival;
 
   // Rubber band: positive when the rival is behind the player.
-  const gap = playerDistance - rival.distance;
+  const gap = player.distance - rival.distance;
   const rubber = clamp(gap / cfg.rubberRange, -1, 1) * cfg.rubberStrength;
 
   // Corners: slow down in proportion to how sharp the bend ahead is, by how cautious the rival is.
@@ -54,11 +55,14 @@ export function updateRival(rival, track, playerDistance, dt) {
   const line = skill.line + Math.sin(rival.clock * skill.weaveRate + rival.phase) * skill.weave;
   const steer = clamp((line - rival.x) * cfg.steerGain, -1, 1);
 
-  return driveRacer(rival, track, {
+  const want = driveRacer(rival, track, {
     throttle: rival.speed < target,
     brake: rival.speed > target + cfg.brakeMargin,
     steer: Math.round(steer), // -1, 0 or 1, the same kind of input the keyboard gives
   }, dt);
+
+  tryRivalAttack(rival, racers, track, dt);
+  return want;
 }
 
 // Puts a crashed rival back at the rear of the pack. Its distance moves back to match.

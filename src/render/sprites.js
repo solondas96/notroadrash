@@ -7,18 +7,18 @@ const rider = CONFIG.riders.player;
 
 // Moves the drawing origin to the racer's contact point with the road, and applies the lean and
 // the crash tumble. `tumble` is 0 while riding and goes to 1 as the bike goes down.
-function placeRacer(ctx, x, y, scale, lean, tumble) {
+function placeRacer(ctx, x, y, scale, lean, tumble, wobble = 0) {
   ctx.translate(x, y);
   ctx.scale(scale, scale);
   ctx.translate(tumble * 16, tumble * 3);
-  ctx.rotate(lean * CONFIG.player.maxLean + tumble * 1.4);
+  ctx.rotate(lean * CONFIG.player.maxLean + tumble * 1.4 + wobble * 0.25 * Math.sin(wobble * 40));
 }
 
 // The bike, seen from behind. Origin: where the rear tyre touches the road.
 //   treadPhase 0..1, moves the tread marks on the tyre so you can see the bike roll
-export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 0, palette = rider } = {}) {
+export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 0, wobble = 0, palette = rider } = {}) {
   ctx.save();
-  placeRacer(ctx, x, y, scale, lean, tumble);
+  placeRacer(ctx, x, y, scale, lean, tumble, wobble);
 
   // One narrow rear tyre, from the road contact up. Tread marks scroll along it.
   ctx.fillStyle = '#15130f';
@@ -50,14 +50,14 @@ export function drawBike(ctx, x, y, scale, { lean = 0, treadPhase = 0, tumble = 
 
 // The rider, seen from behind. Drawn after the bike. The same placement applies, so the rider
 // leans and tumbles with it. During a crash the rider arcs up and over, and fades.
-export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0, palette = rider } = {}) {
+export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0, wobble = 0, attack = null, palette = rider } = {}) {
   ctx.save();
   ctx.globalAlpha = 1 - tumble * 0.4;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
   ctx.translate(0, -Math.sin(tumble * Math.PI) * 30); // the arc: up, then down
   ctx.translate(0, -30);                              // pivot at the hips
-  ctx.rotate(lean * CONFIG.player.maxLean + tumble * 2.4);
+  ctx.rotate(lean * CONFIG.player.maxLean + tumble * 2.4 + wobble * 0.25 * Math.sin(wobble * 40));
   ctx.translate(0, 30);
 
   // Legs, torso with a stripe, arms to the bars, and a helmet.
@@ -73,6 +73,19 @@ export function drawRider(ctx, x, y, scale, { lean = 0, tumble = 0, palette = ri
   ctx.beginPath();
   ctx.arc(0, -48, 5.5, 0, Math.PI * 2);
   ctx.fill();
+
+  // An arm (punch) or a leg (kick), reaching out to one side. `ext` grows during the wind-up.
+  if (attack && attack.ext > 0) {
+    if (attack.kind === 'kick') {
+      const len = 16 * attack.ext;
+      ctx.fillStyle = palette.pants;
+      ctx.fillRect(attack.side > 0 ? 3 : -3 - len, -26, len, 5);
+    } else {
+      const len = 14 * attack.ext;
+      ctx.fillStyle = palette.jacket;
+      ctx.fillRect(attack.side > 0 ? 5 : -5 - len, -39, len, 4);
+    }
+  }
 
   ctx.restore();
 }

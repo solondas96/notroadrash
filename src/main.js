@@ -6,14 +6,16 @@ import { renderRoad } from './road.js';
 import { renderBackground } from './render/background.js';
 import { drawBike, drawRider, drawDust } from './render/sprites.js';
 import { drawSegmentScenery } from './render/scenery.js';
-import { drawSegmentRivals } from './render/racers.js';
+import { drawSegmentRivals, racerPose } from './render/racers.js';
+import { drawPopups } from './render/effects.js';
 import { createRacer, driveRacer, advanceRacer } from './player.js';
 import { resolveSceneryContact } from './collision.js';
 import { updateRacerState } from './crash.js';
 import { createRivals, updateRival, placeBehindPack, indexBySegment, racePosition } from './rival.js';
+import { startAttack, reachSide, updateCombat, spawnPopups, updatePopups, popups } from './combat.js';
 import { createCamera, followRacer, addShake, updateCamera, shakeOffset } from './camera.js';
 
-// Entry point. M4: AI rivals racing on the track, with the player.
+// Entry point. M5: punches and kicks between racers, health, hits and popups.
 
 const { width: W, height: H } = CONFIG.screen;
 const { depth, height: camHeight } = CONFIG.camera;
@@ -50,7 +52,14 @@ const bgState = { scroll: 0 };
 const c = CONFIG.controls;
 
 function update(dt) {
+  const racers = [player, ...rivals];
+
   if (player.state === 'riding') {
+    // Attacks: J punches left, K punches right, L kicks toward the nearest racer it can reach.
+    if (input.wasPressed(...c.punchLeft)) startAttack(player, 'punch', -1);
+    if (input.wasPressed(...c.punchRight)) startAttack(player, 'punch', 1);
+    if (input.wasPressed(...c.kick)) startAttack(player, 'kick', reachSide(player, racers, 'kick', track.length) ?? 1);
+
     const controls = {
       throttle: input.isDown(...c.throttle),
       brake: input.isDown(...c.brake),
@@ -69,15 +78,26 @@ function update(dt) {
   // Runs for every state: counts down invulnerability, and handles the crash timer and respawn.
   updateRacerState(player, dt);
 
-  // The rivals drive themselves, and respawn at the back of the pack when they crash.
+  // The rivals drive themselves, attack when they can, and respawn at the back of the pack.
   for (const rival of rivals) {
     if (rival.state === 'riding') {
-      const want = updateRival(rival, track, player.distance, dt);
+      const want = updateRival(rival, track, player, racers, dt);
       const { move } = resolveSceneryContact(rival, track, want);
       advanceRacer(rival, track, move);
     }
-    updateRacerState(rival, dt, (r) => placeBehindPack(r, [player, ...rivals], track));
+    updateRacerState(rival, dt, (r) => placeBehindPack(r, racers, track));
   }
+
+  // Punches and kicks land. Hits on the player shake the screen and show a popup.
+  const events = updateCombat(racers, track, dt);
+  for (const e of events) {
+    if (e.target === player || e.attacker === player) {
+      addShake(cam, e.crashed ? CONFIG.crash.shake : 3, 0.15);
+    }
+  }
+  spawnPopups(events, player, W / 2, BIKE_Y - 70);
+  updatePopups(dt);
+
   rivalsBySegment = indexBySegment(rivals, track);
 
   updateCamera(cam, dt);
@@ -94,8 +114,7 @@ function update(dt) {
 function drawPlayer() {
   const blinkOff = player.invulnTime > 0 && Math.floor(player.invulnTime * 10) % 2 === 1;
   if (!blinkOff) {
-    const tumble = player.state === 'crashed' ? Math.min(1, player.crashTime / CONFIG.crash.seconds) : 0;
-    const pose = { lean: player.lean, treadPhase: player.wheelSpin, tumble };
+    const pose = racerPose(player);
     drawBike(ctx, W / 2, BIKE_Y, 2.2, pose);
     drawRider(ctx, W / 2, BIKE_Y, 2.2, pose);
   }
@@ -119,12 +138,12 @@ function drawHud() {
   const kmh = Math.round(player.speed * CONFIG.speedToKmh);
   const pos = racePosition(player, rivals);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.fillRect(4, 4, 230, 30);
+  ctx.fillRect(4, 4, 300, 30);
   ctx.fillStyle = '#ffffff';
   ctx.font = '10px monospace';
   const status = player.state === 'crashed' ? '  CRASHED' : '';
-  ctx.fillText(`P${pos}/${rivals.length + 1}  speed ${kmh} km/h  fps ${fps}${status}`, 8, 16);
-  ctx.fillText(`W/S throttle-brake   A/D steer`, 8, 28);
+  ctx.fillText(`P${pos}/${rivals.length + 1}  speed ${kmh} km/h  HP ${Math.round(player.health)}  fps ${fps}${status}`, 8, 16);
+  ctx.fillText(`W/S throttle-brake  A/D steer  J/K punch  L kick`, 8, 28);
 }
 
 function render() {
@@ -138,6 +157,7 @@ function render() {
     drawScenery: drawSegment,
     drawBike: drawPlayer,
   });
+  drawPopups(ctx, popups);
 
   ctx.restore();
   drawHud();

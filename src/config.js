@@ -66,6 +66,9 @@ export const CONFIG = {
     pause: ['KeyP', 'Escape'],
     confirm: ['Enter'],
     mute: ['KeyM'],
+    punchLeft: ['KeyJ'],
+    punchRight: ['KeyK'],
+    kick: ['KeyL'],
   },
 
   // A racer that crashes lies on the ground for this long, then respawns.
@@ -106,20 +109,39 @@ export const CONFIG = {
     steerGain: 3,          // how sharply a rival steers back onto its line
     roster: [
       { name: 'Vex', palette: { bike: '#d9482b', bikeDark: '#8f2d18', jacket: '#2b2b33', accent: '#ffffff', helmet: '#ffffff', pants: '#333a44' },
-        topSpeed: 0.95, cornerCaution: 0.35, line: 0.3, weave: 0.25, weaveRate: 0.9 },
+        aggression: 0.6, topSpeed: 0.95, cornerCaution: 0.35, line: 0.3, weave: 0.25, weaveRate: 0.9 },
       { name: 'Dagny Brask', palette: { bike: '#7b3fbf', bikeDark: '#4d2378', jacket: '#1d1b24', accent: '#e6c9ff', helmet: '#e6c9ff', pants: '#2a2238' },
-        topSpeed: 0.92, cornerCaution: 0.5, line: -0.3, weave: 0.2, weaveRate: 0.7 },
+        aggression: 0.5, topSpeed: 0.92, cornerCaution: 0.5, line: -0.3, weave: 0.2, weaveRate: 0.7 },
       { name: 'Kobo Lind', palette: { bike: '#3fa34d', bikeDark: '#22622b', jacket: '#38352d', accent: '#f0e04a', helmet: '#3a3a3a', pants: '#4a4333' },
-        topSpeed: 0.9, cornerCaution: 0.3, line: 0.0, weave: 0.35, weaveRate: 1.2 },
+        aggression: 0.4, topSpeed: 0.9, cornerCaution: 0.3, line: 0.0, weave: 0.35, weaveRate: 1.2 },
       { name: 'Mira Solt', palette: { bike: '#2f6fd6', bikeDark: '#1b3f82', jacket: '#f2f2f2', accent: '#2f6fd6', helmet: '#2f6fd6', pants: '#22262e' },
-        topSpeed: 0.97, cornerCaution: 0.55, line: 0.4, weave: 0.15, weaveRate: 0.6 },
+        aggression: 0.3, topSpeed: 0.97, cornerCaution: 0.55, line: 0.4, weave: 0.15, weaveRate: 0.6 },
       { name: 'Tamsin Rook', palette: { bike: '#202020', bikeDark: '#000000', jacket: '#7c2d2d', accent: '#ffd21f', helmet: '#ffd21f', pants: '#1a1a1a' },
-        topSpeed: 0.89, cornerCaution: 0.25, line: -0.4, weave: 0.3, weaveRate: 1.0 },
+        aggression: 0.7, topSpeed: 0.89, cornerCaution: 0.25, line: -0.4, weave: 0.3, weaveRate: 1.0 },
       { name: 'Hollis Grim', palette: { bike: '#d6b52f', bikeDark: '#8e7a18', jacket: '#4a3b2e', accent: '#2a2a2a', helmet: '#2a2a2a', pants: '#3b3026' },
-        topSpeed: 0.91, cornerCaution: 0.45, line: 0.1, weave: 0.25, weaveRate: 0.8 },
+        aggression: 0.45, topSpeed: 0.91, cornerCaution: 0.45, line: 0.1, weave: 0.25, weaveRate: 0.8 },
       { name: 'Juno Kade', palette: { bike: '#d64fa0', bikeDark: '#8a2c63', jacket: '#2c2430', accent: '#ffffff', helmet: '#ffd0ea', pants: '#2a2030' },
-        topSpeed: 0.94, cornerCaution: 0.4, line: -0.1, weave: 0.3, weaveRate: 1.1 },
+        aggression: 0.8, topSpeed: 0.94, cornerCaution: 0.4, line: -0.1, weave: 0.3, weaveRate: 1.1 },
     ],
+  },
+
+  // Combat. A punch or kick has a wind-up, a short active window where it can land, then a cooldown.
+  combat: {
+    health: 100,           // every racer starts with this much health
+    wobbleSeconds: 0.35,   // how long a hit racer wobbles
+    rivalRate: 1.2,        // a rival in reach attacks about aggression * rivalRate times a second
+    kickChance: 0.25,      // chance a rival kicks instead of punching when it can
+    popupSeconds: 0.7,     // how long a WHAP! or THWACK! stays on screen
+    punch: {
+      damage: 18, knock: 0.25,           // health lost, and how far the target is pushed sideways
+      windup: 0.1, active: 0.08, cooldown: 0.4,  // seconds
+      length: 140, minLat: 0.1, maxLat: 0.45,    // reach: world units along the road, half-widths sideways
+    },
+    kick: {
+      damage: 30, knock: 0.45,
+      windup: 0.16, active: 0.1, cooldown: 0.7,
+      length: 180, minLat: 0.1, maxLat: 0.6,
+    },
   },
 
   colors: {

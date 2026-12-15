@@ -32,4 +32,5 @@ export function respawnRacer(racer, placeOnRespawn) {
   racer.lean = 0;
   racer.speed = racer.maxSpeed * CONFIG.crash.respawnSpeed;
   racer.invulnTime = CONFIG.crash.invulnSeconds;
+  racer.health = racer.maxHealth;
 }

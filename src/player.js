@@ -22,6 +22,11 @@ export function createRacer() {
     state: 'riding',
     crashTime: 0,                              // seconds since the crash
     invulnTime: 0,                             // seconds of blinking invulnerability left
+    health: CONFIG.combat.health,
+    maxHealth: CONFIG.combat.health,
+    attack: null,                              // { kind, side, age, hit } while punching or kicking
+    cooldown: 0,                               // seconds until the next attack
+    wobble: 0,                                 // seconds of wobble left after a hit
   };
 }
 
