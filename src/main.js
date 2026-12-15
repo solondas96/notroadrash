@@ -88,9 +88,11 @@ function drawHud() {
 }
 
 function render() {
-  const shake = shakeTime > 0 ? (Math.random() - 0.5) * 2 * shakeAmount : 0;
+  // Whole pixels only: fractional offsets bring back the seams between road bands.
+  const shakeX = shakeTime > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeAmount) : 0;
+  const shakeY = shakeTime > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeAmount * 0.5) : 0;
   ctx.save();
-  ctx.translate(shake, shake * 0.5);
+  ctx.translate(shakeX, shakeY);
 
   renderBackground(ctx, bgState.scroll);
   renderRoad(ctx, track, cam);

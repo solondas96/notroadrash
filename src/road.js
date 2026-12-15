@@ -9,7 +9,7 @@ import { lerp } from './util.js';
 //    ("clipY"). A farther segment whose top edge is below that line is hidden.
 // 3. Paint the visible segments from far to near, so nearer ground covers farther ground.
 
-const { width: W, height: H } = CONFIG.screen;
+const { width: W, height: H, overscan: OVER } = CONFIG.screen;
 
 // Edges closer than this (world units) are clamped. This avoids dividing by ~0, which would
 // make a huge, broken polygon. Anything this close is below the bottom of the screen anyway.
@@ -113,7 +113,7 @@ function drawSegment(ctx, p1, p2, idx) {
   const light = Math.floor(idx / 3) % 2 === 0;
 
   // Grass, full width.
-  fillBand(ctx, light ? c.grassLight : c.grassDark, 0, W, p1.y, 0, W, p2.y);
+  fillBand(ctx, light ? c.grassLight : c.grassDark, -OVER, W + OVER, p1.y, -OVER, W + OVER, p2.y);
 
   // Rumble strips just outside the road edges.
   const r1 = p1.w * rumbleWidth;

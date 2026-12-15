@@ -6,6 +6,7 @@ import { lerp, seededRandom, wrap } from '../util.js';
 
 const { width: W, height: H } = CONFIG.screen;
 const HORIZON = H / 2; // the road's vanishing point sits at the screen's middle line
+const OVER = CONFIG.screen.overscan; // drawn past the edges, so shaking never exposes a gap
 
 // Mountain ridges: a list of random peak heights (in pixels), repeated across the screen.
 const CELL_W = 90; // pixels per mountain cell
@@ -28,7 +29,7 @@ export function renderBackground(ctx, scroll) {
   sky.addColorStop(0.45, c.skyMid);
   sky.addColorStop(1, c.skyLow);
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, HORIZON + 1);
+  ctx.fillRect(-OVER, -OVER, W + 2 * OVER, HORIZON + 1 + OVER);
 
   drawSun(ctx, scroll);
   drawRidge(ctx, FAR_RIDGE, c.mountainFar, scroll * 0.4);
@@ -36,7 +37,7 @@ export function renderBackground(ctx, scroll) {
 
   // Ground colour under the horizon. The road and grass cover this, but it stops gaps showing.
   ctx.fillStyle = c.grassLight;
-  ctx.fillRect(0, HORIZON, W, H - HORIZON);
+  ctx.fillRect(-OVER, HORIZON, W + 2 * OVER, H - HORIZON + OVER);
 }
 
 function drawSun(ctx, scroll) {
@@ -56,7 +57,7 @@ function drawSun(ctx, scroll) {
     // The disc itself, clipped at the horizon so it looks like it is setting.
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 0, W, HORIZON);
+    ctx.rect(-OVER, -OVER, W + 2 * OVER, HORIZON + OVER);
     ctx.clip();
     ctx.fillStyle = c.sun;
     ctx.beginPath();
@@ -71,8 +72,8 @@ function drawRidge(ctx, ridge, color, scroll) {
   const count = ridge.length;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(0, HORIZON);
-  for (let x = 0; x <= W; x += 4) {
+  ctx.moveTo(-OVER, HORIZON);
+  for (let x = -OVER; x <= W + OVER; x += 4) {
     const cell = (x + scroll) / CELL_W;
     const i = Math.floor(cell);
     const f = cell - i;
@@ -82,7 +83,7 @@ function drawRidge(ctx, ridge, color, scroll) {
     const t = f * f * (3 - 2 * f);
     ctx.lineTo(x, HORIZON - lerp(a, b, t));
   }
-  ctx.lineTo(W, HORIZON);
+  ctx.lineTo(W + OVER, HORIZON);
   ctx.closePath();
   ctx.fill();
 }

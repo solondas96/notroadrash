@@ -2,7 +2,11 @@
 
 export const CONFIG = {
   // Internal resolution. The canvas is scaled up to fit the window.
-  screen: { width: 640, height: 360 },
+  screen: {
+    width: 640,
+    height: 360,
+    overscan: 8,         // pixels drawn past each edge, so screen shake never shows an empty strip
+  },
 
   loop: {
     step: 1 / 60,       // fixed update step, seconds (60 Hz)
@@ -40,7 +44,7 @@ export const CONFIG = {
     coast: 900,            // slowdown with no input
     steer: 1.6,            // sideways speed at full steering authority, in road half-widths per second
     steerFullAt: 0.35,     // fraction of max speed where steering reaches full strength
-    centrifugal: 3,        // how hard curves push you outward (scales with speed squared)
+    centrifugal: 5,        // how hard curves push you outward (scales with speed squared)
     offRoadMaxFraction: 0.4, // top speed off the road, as a fraction of maxSpeed
     offRoadDecel: 9000,    // how fast you slow down to the off-road cap
     maxX: 2.4,             // furthest you can get from the road centre, in road half-widths
