@@ -20,7 +20,7 @@ test('summarize gives average, p95, worst and mean draws and triangles', () => {
 });
 
 test('formatReport lists each lap with its numbers', () => {
-  const text = formatReport([{ level: 'high', complete: true, time: 80, frames: 4000, avg: 17.9, p95: 20, worst: 20.8, calls: 300, tris: 600000,
+  const text = formatReport([{ level: 'high', buffer: '2048x1536', complete: true, time: 80, frames: 4000, avg: 17.9, p95: 20, worst: 20.8, calls: 300, tris: 600000,
     programs: [10, 12], slow: [{ ms: 183, t: 3.5, programs: 12 }] }],
     { width: 1024, height: 768, dpr: 2, scale: 1, buffer: '2048x1536', warm: 30 });
   assert.match(text, /high: lap complete in 80\.0 s/);

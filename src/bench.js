@@ -30,12 +30,12 @@ export function slowest(frames, n = 5) {
 export function formatReport(results, env) {
   const lines = [
     'Throttle Riot benchmark (/#bench)',
-    `Window ${env.width}x${env.height} CSS px, device pixel ratio ${env.dpr}, scale ${env.scale.toFixed(2)}, drawing buffer ${env.buffer}`,
-    `Quality is set per lap. The first ${env.warm} frames of each lap are left out, for shader warm-up.`,
+    `Window ${env.width}x${env.height} CSS px, device pixel ratio ${env.dpr}, scale ${env.scale.toFixed(2)}`,
+    `Each lap runs at the quality named below, with a fixed 1/60 s step and the same seed. The first ${env.warm} frames of each lap are left out, for shader warm-up.`,
     '',
   ];
   for (const r of results) {
-    lines.push(`${r.level}: ${r.complete ? 'lap complete' : 'lap NOT complete'} in ${r.time.toFixed(1)} s, ${r.frames} frames`);
+    lines.push(`${r.level}: ${r.complete ? 'lap complete' : 'lap NOT complete'} in ${r.time.toFixed(1)} s, ${r.frames} frames, drawing buffer ${r.buffer}`);
     lines.push(`  frame time  avg ${r.avg.toFixed(1)} ms   p95 ${r.p95.toFixed(1)} ms   worst ${r.worst.toFixed(1)} ms`);
     lines.push(`  draw calls  ${r.calls} (average)    triangles ${(r.tris / 1000).toFixed(0)}k (average)`);
     lines.push(`  shader programs ${r.programs[0]} at start, ${r.programs[1]} at finish`);

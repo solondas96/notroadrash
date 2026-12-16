@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { clamp, damp, loopGap, smoothstep, wrap } from './util.js';
+import { clamp, damp, loopGap, seededRandom, smoothstep, wrap } from './util.js';
 import { input } from './input.js';
 import * as sound from './audio.js';
 import { buildResults, createRace, lapOf, markFinishes } from './race.js';
@@ -45,13 +45,15 @@ const QUALITY_KEY = 'throttle-riot.quality';
 function savedQuality() {
   try { const v = localStorage.getItem(QUALITY_KEY); return CONFIG.quality.levels.includes(v) ? v : 'auto'; } catch { return 'auto'; }
 }
+// Applies a level without saving it (the benchmark uses this).
+function applyQuality(level) { world.setDetail(stage.setQuality(level)); }
 function setQuality(level) {
   try { localStorage.setItem(QUALITY_KEY, level); } catch { /* storage blocked: the choice lasts for this visit */ }
-  world.setDetail(stage.setQuality(level));
+  applyQuality(level);
 }
 const level = savedQuality();
 const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level });
-setQuality(level);
+applyQuality(level);
 await stage.warm(new THREE.Vector3()); // compile every shader while the loading screen is up
 const perf = createPerf(document.getElementById('ui'));
 
@@ -263,16 +265,18 @@ function draw(dt, real) {
 }
 
 // --- Benchmark (/#bench): the autopilot rides one lap on High, then one on Low ---------------
-const BENCH_LEVELS = ['high', 'low'], BENCH_WARM = 30, BENCH_TIMEOUT = 180;
+const BENCH_LEVELS = ['high', 'low'], BENCH_WARM = 30, BENCH_TIMEOUT = 180, BENCH_SEED = 20240601;
+const realRandom = Math.random;
 const bench = { on: false, driving: false, index: 0, level: '', frames: [], goal: null, results: [] };
 const benchPanel = createBenchPanel(document.getElementById('ui'));
 function benchEnv() {
   const s = stage.stats();
-  return { width: innerWidth, height: innerHeight, dpr: devicePixelRatio, scale: s.scale, buffer: `${s.w}x${s.h}`, warm: BENCH_WARM };
+  return { width: innerWidth, height: innerHeight, dpr: devicePixelRatio, scale: s.scale, warm: BENCH_WARM };
 }
 function benchStart(index) {
   Object.assign(bench, { index, level: BENCH_LEVELS[index], frames: [], goal: null, on: true });
-  setQuality(bench.level); // through the real quality setting
+  Math.random = seededRandom(BENCH_SEED); // the same race on every lap and every run
+  applyQuality(bench.level); // not saved: the player's choice goes back at the end
   begin();
   // The rival AI drives the player, with calm, steady settings.
   Object.assign(player, { pace: 0.96, paceNow: 0.96, corner: 0.9, line: 0, weave: 0.6, rate: 0.5, aggression: 0, dodge: 0, clock: 0 });
@@ -284,16 +288,18 @@ function benchFrame(ms) {
   const s = stage.stats();
   bench.frames.push({ ms, calls: s.calls, tris: s.triangles, t: race.time, programs: s.programs });
   const done = player.distance >= bench.goal;
-  if (done || race.time > BENCH_TIMEOUT) benchFinish(done, s);
+  if (done || race.time > BENCH_TIMEOUT) benchFinish(done);
 }
-function benchFinish(done, s) {
-  const frames = bench.frames.slice(BENCH_WARM);
-  const all = bench.frames;
-  bench.results.push({ level: bench.level, complete: done, time: race.time, frames: frames.length, ...summarize(frames),
+function benchFinish(done) {
+  const all = bench.frames, frames = all.slice(BENCH_WARM), s = stage.stats();
+  bench.results.push({ level: bench.level, buffer: `${s.w}x${s.h}`, complete: done, time: race.time, frames: frames.length, ...summarize(frames),
     slow: slowest(all, 5), programs: [all[0]?.programs ?? 0, all.at(-1)?.programs ?? 0] });
   bench.on = bench.driving = false;
   if (bench.index + 1 < BENCH_LEVELS.length) benchStart(bench.index + 1);
-  else { setPhase('paused'); benchPanel.show(formatReport(bench.results, benchEnv())); }
+  else {
+    Math.random = realRandom; applyQuality(savedQuality()); // back to the player's own setting
+    setPhase('paused'); benchPanel.show(formatReport(bench.results, benchEnv()));
+  }
 }
 
 grid(); hud.show('title');
@@ -302,7 +308,7 @@ let last = performance.now();
 function loop(now) {
   const ms = now - last; last = now;
   if (ms > 0 && ms < 200 && race.phase !== 'paused') stage.watch(ms);
-  frame(clamp(ms / 1000, 0.001, 0.05));
+  frame(bench.driving ? 1 / 60 : clamp(ms / 1000, 0.001, 0.05)); // the bench steps at a fixed 1/60 s
   perf.frame(ms, stage);
   benchFrame(ms);
   requestAnimationFrame(loop);
