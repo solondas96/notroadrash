@@ -114,7 +114,7 @@ export function createStage(canvas, sunDir, calm) {
     const w = window.innerWidth || 1, h = window.innerHeight || 1, pr = limit() * scale;
     renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
     const W = renderer.domElement.width, H = renderer.domElement.height;
-    if (!sceneT || sceneT.samples !== (preset.msaa ?? 4)) { sceneT?.dispose(); sceneT = hdr(W, H, (preset.msaa ?? 4)); }
+    if (!sceneT || sceneT.samples !== preset.msaa) { sceneT?.dispose(); sceneT = hdr(W, H, preset.msaa); }
     sceneT.setSize(W, H);
     shaftT.setSize(W >> 2, H >> 2);
     bloomT.forEach((t, k) => t.setSize(W >> (k + 1), H >> (k + 1)));

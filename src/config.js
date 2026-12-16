@@ -78,11 +78,13 @@ export const CONFIG = {
 
   // Quality presets. Auto starts at High and then adapts the picture size to the frame rate.
   quality: {
-    levels: ['auto', 'high', 'medium', 'low'],
+    // msaa: samples for the scene target (the picture is resolved once, then post runs unmultisampled).
+    levels: ['auto', 'ultra', 'high', 'medium', 'low'],
     presets: {
-      high:   { pixels: 1.75, shadow: 2048, shafts: true,  blur: true,  grass: 1,   bushes: 1,   rocks: 1 },
-      medium: { pixels: 1.25, shadow: 1024, shafts: true,  blur: true,  grass: 0.5, bushes: 0.5, rocks: 0.6 },
-      low:    { pixels: 1,    shadow: 1024, shafts: false, blur: false, grass: 0.2, bushes: 0.25, rocks: 0.4 },
+      ultra:  { pixels: 1.75, msaa: 4, shadow: 2048, shafts: true,  blur: true,  grass: 1,   bushes: 1,   rocks: 1 },
+      high:   { pixels: 1.5,  msaa: 2, shadow: 2048, shafts: true,  blur: true,  grass: 1,   bushes: 1,   rocks: 1 },
+      medium: { pixels: 1.25, msaa: 2, shadow: 1024, shafts: true,  blur: true,  grass: 0.5, bushes: 0.5, rocks: 0.6 },
+      low:    { pixels: 1,    msaa: 2, shadow: 1024, shafts: false, blur: false, grass: 0.2, bushes: 0.25, rocks: 0.4 },
     },
   },
 

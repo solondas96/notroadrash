@@ -11,7 +11,7 @@ const suffix = (n) => (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 1
 const arc = (r, a0, a1) => { const p = (a) => `${100 + Math.cos(a) * r} ${100 + Math.sin(a) * r}`; return `M${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; };
 const A0 = Math.PI * 0.8, A1 = Math.PI * 2.06;
 
-const LABEL = { auto: 'Auto', high: 'High', medium: 'Medium', low: 'Low' };
+const LABEL = { auto: 'Auto', ultra: 'Ultra', high: 'High', medium: 'Medium', low: 'Low' };
 // Quality buttons for the title and pause screens.
 function qualityRow(pick) {
   const row = $('<div class="quality"><span>Quality</span><div class="seg"></div></div>');
