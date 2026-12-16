@@ -35,9 +35,10 @@ back after 10 steady seconds at or under 17.5 ms. A climb that drops again withi
 before the next try, up to 5 minutes. The first 3 s after load, a tab return, a resize or a quality change
 are ignored.
 
-**Difficulty** (title screen). Multipliers on the rivals' pace and aggression, and on the number of cars
-on the road. Easy: pace 0.92, aggression 0.6, traffic 0.6. Normal: all 1. Hard: pace 1.08, aggression
-1.4, traffic 1.2. Your choice is saved in this browser, and so are your best lap and best race for each
+**Difficulty** (title screen). Multipliers on the rivals' pace, cornering, aggression, and on the number of
+cars on the road. Easy: pace 0.62, corner 0.48, aggression 0.6, traffic 0.7. Normal: pace 0.82, corner 0.7,
+aggression 1, traffic 1. Hard: pace 1.04, corner 1.02, aggression 1.4, traffic 1.2. These are the values in
+`src/config.js`. Your choice is saved in this browser, and so are your best lap and best race for each
 difficulty.
 
 ## Keys and screens
