@@ -27,12 +27,20 @@ const BLUR = { // nine taps, Gaussian weights, one direction at a time
       c += (texture2D(tDiffuse, vUv + step * 3.2308).rgb + texture2D(tDiffuse, vUv - step * 3.2308).rgb) * 0.070270;
       gl_FragColor = vec4(c, 1.0); }`,
 };
+const SHAFT = { // light shafts: bright pixels smeared toward the sun, run at quarter size
+  uniforms: { tDiffuse: { value: null }, sunAt: { value: new THREE.Vector3() }, time: { value: 0 } }, vertexShader: quadVertex,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 sunAt; uniform float time; varying vec2 vUv;
+    float rand(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
+    void main(){ vec3 shafts = vec3(0.0); vec2 d = (sunAt.xy - vUv) * 0.9 / 14.0; float j = rand(vUv);
+      for (int i = 0; i < 14; i++) { vec3 s = min(texture2D(tDiffuse, clamp(vUv + d * (float(i) + j), 0.001, 0.999)).rgb, vec3(7.0)); shafts += max(s - 1.15, 0.0) * (1.0 - float(i) / 16.0); }
+      gl_FragColor = vec4(shafts, 1.0); }`,
+};
 const FINISH = {
-  uniforms: { tDiffuse: { value: null }, tB0: { value: null }, tB1: { value: null }, tB2: { value: null }, tB3: { value: null },
+  uniforms: { tDiffuse: { value: null }, tS: { value: null }, tB0: { value: null }, tB1: { value: null }, tB2: { value: null }, tB3: { value: null },
     speed: { value: 0 }, hurt: { value: 0 }, time: { value: 0 }, sunAt: { value: new THREE.Vector3() }, aspect: { value: 1 } },
   vertexShader: quadVertex,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse, tB0, tB1, tB2, tB3; uniform float speed, hurt, time, aspect; uniform vec3 sunAt; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tS, tB0, tB1, tB2, tB3; uniform float speed, hurt, time, aspect; uniform vec3 sunAt; varying vec2 vUv;
     // Bloom: the blurred bright areas at four sizes, added together.
     vec3 bloom(vec2 uv){ return (texture2D(tB0, uv).rgb * 1.0 + texture2D(tB1, uv).rgb * 0.8 + texture2D(tB2, uv).rgb * 0.6 + texture2D(tB3, uv).rgb * 0.4) * ${BLOOM.strength.toFixed(2)}; }
     float rand(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
@@ -53,9 +61,7 @@ const FINISH = {
       col.b = mix(col.b, texture2D(tDiffuse, vUv - c * (amt * 0.5 - fringe * r * 2.0)).b, 0.6);
       col += bloom(vUv);
       // Light shafts, spreading from the sun.
-      if (sunAt.z > 0.0) { vec3 shafts = vec3(0.0); vec2 d = (sunAt.xy - vUv) * 0.9 / 14.0;
-        for (int i = 0; i < 14; i++) { vec3 s = min(texture2D(tDiffuse, clamp(vUv + d * (float(i) + j), 0.001, 0.999)).rgb, vec3(7.0)); shafts += max(s - 1.15, 0.0) * (1.0 - float(i) / 16.0); }
-        col += shafts * vec3(1.0, 0.72, 0.46) * 0.022 * sunAt.z; }
+      if (sunAt.z > 0.0) col += texture2D(tS, vUv).rgb * vec3(1.0, 0.72, 0.46) * 0.022 * sunAt.z;
       col *= 1.0 - smoothstep(0.42, 1.15, r) * 0.55;
       col = film(col * 1.22);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -89,7 +95,7 @@ export function createStage(canvas, sunDir, calm) {
 
   // Passes. Each material gets its own uniforms; the quad draws into whatever target is set.
   const mat = (def) => new THREE.ShaderMaterial({ vertexShader: def.vertexShader, fragmentShader: def.fragmentShader, uniforms: THREE.UniformsUtils.clone(def.uniforms), depthTest: false, depthWrite: false });
-  const bright = mat(BRIGHT), copy = mat(COPY), blur = mat(BLUR), finish = mat(FINISH);
+  const bright = mat(BRIGHT), copy = mat(COPY), blur = mat(BLUR), shaft = mat(SHAFT), finish = mat(FINISH);
   const quad = new FullScreenQuad(null);
   const pass = (material, target, inputs) => {
     for (const [k, v] of Object.entries(inputs)) material.uniforms[k].value = v;
@@ -97,6 +103,7 @@ export function createStage(canvas, sunDir, calm) {
   };
   const hdr = (w, h, samples = 0) => new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: THREE.HalfFloatType, depthBuffer: samples > 0, samples });
   // Bloom: a chain of halving sizes. bloomT[k] holds the blurred result at 1/(2^(k+1)) of the picture.
+  const shaftT = hdr(1, 1);
   const bloomT = Array.from({ length: BLOOM.levels }, () => hdr(1, 1)), blurT = Array.from({ length: BLOOM.levels }, () => hdr(1, 1));
   let sceneT = null;
 
@@ -109,6 +116,7 @@ export function createStage(canvas, sunDir, calm) {
     const W = renderer.domElement.width, H = renderer.domElement.height;
     if (!sceneT || sceneT.samples !== (preset.msaa ?? 4)) { sceneT?.dispose(); sceneT = hdr(W, H, (preset.msaa ?? 4)); }
     sceneT.setSize(W, H);
+    shaftT.setSize(W >> 2, H >> 2);
     bloomT.forEach((t, k) => t.setSize(W >> (k + 1), H >> (k + 1)));
     blurT.forEach((t, k) => t.setSize(W >> (k + 1), H >> (k + 1)));
     camera.aspect = w / h; camera.updateProjectionMatrix(); finish.uniforms.aspect.value = w / h;
@@ -154,7 +162,8 @@ export function createStage(canvas, sunDir, calm) {
       u.speed.value = blurAmount < 0.002 ? 0 : blurAmount; u.hurt.value = hurt; u.time.value = time % 10;
       p.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
       const ahead = camera.getWorldDirection(fwd).dot(sunDir);
-      u.sunAt.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, Math.max(0, (ahead - 0.45) / 0.55) * (preset.shafts ? 1 : 0));
+      const shafts = preset.shafts ? Math.max(0, (ahead - 0.45) / 0.55) : 0;
+      u.sunAt.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, shafts);
 
       renderer.info.reset();
       // 1. The scene, multisampled. Three resolves it into sceneT.texture when the render ends.
@@ -166,8 +175,10 @@ export function createStage(canvas, sunDir, calm) {
         pass(blur, t, { tDiffuse: blurT[k].texture, step: new THREE.Vector2(0, 1 / t.height) });
         if (k + 1 < BLOOM.levels) pass(copy, bloomT[k + 1], { tDiffuse: t.texture });
       });
-      // 3. The grade, with bloom added in the shader. Nothing is drawn into the scene target.
-      pass(finish, null, { tDiffuse: sceneT.texture, tB0: bloomT[0].texture, tB1: bloomT[1].texture, tB2: bloomT[2].texture, tB3: bloomT[3].texture });
+      // 3. Light shafts at quarter size, only when the sun is in view and shafts are on.
+      if (shafts > 0) pass(shaft, shaftT, { tDiffuse: sceneT.texture, sunAt: u.sunAt.value, time: u.time.value });
+      // 4. The grade, with bloom and shafts added in the shader. Nothing is drawn into the scene target.
+      pass(finish, null, { tDiffuse: sceneT.texture, tS: shaftT.texture, tB0: bloomT[0].texture, tB1: bloomT[1].texture, tB2: bloomT[2].texture, tB3: bloomT[3].texture });
     },
   };
 }
