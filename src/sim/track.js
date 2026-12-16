@@ -8,6 +8,22 @@ import { clamp, fbm, lerp, loopGap, noise2, seededRandom, smoothstep, wrap } fro
 const cfg = CONFIG.track;
 const TAU = Math.PI * 2;
 
+// A crest must not sit on a bend: the road has to stay nearly straight from 60 m before it to 200 m
+// after it. Moves the crest to the nearest stretch that does (searching both ways along the lap).
+const CALM = 0.002, BEFORE = 60, AFTER = 200;
+function calmSpot(k, ds, n, at) {
+  const from = -Math.round(BEFORE / ds), to = Math.round(AFTER / ds);
+  const calm = (i) => {
+    for (let j = from; j <= to; j++) if (Math.abs(k[((i + j) % n + n) % n]) >= CALM) return false;
+    return true;
+  };
+  const c = Math.round(at / ds);
+  for (let r = 0; r < n; r++) {
+    for (const i of [c + r, c - r]) if (calm(((i % n) + n) % n)) return ((i % n) + n) % n * ds;
+  }
+  throw new Error('no straight stretch for a crest');
+}
+
 export function buildTrack() {
   const rng = seededRandom(cfg.seed);
 
@@ -62,7 +78,7 @@ export function buildTrack() {
   // Height: long rolling hills, plus a few short crests that can launch the bike.
   const y = new Float64Array(n);
   const ph = [rng() * TAU, rng() * TAU, rng() * TAU];
-  const crests = [0.16, 0.31, 0.47, 0.63, 0.78, 0.9].map((u) => ({ at: (u + (rng() - 0.5) * 0.05) * length, h: 4 + rng() * 2.6, w: 46 + rng() * 14 }));
+  const crests = [0.16, 0.31, 0.47, 0.63, 0.78, 0.9].map((u) => ({ at: calmSpot(k, ds, n, (u + (rng() - 0.5) * 0.05) * length), h: 4 + rng() * 2.6, w: 46 + rng() * 14 }));
   for (let i = 0; i < n; i++) {
     const s = i * ds, u = (s / length) * TAU;
     let h = 26 + 11 * Math.sin(u * 2 + ph[0]) + 6 * Math.sin(u * 5 + ph[1]) + 2.4 * Math.sin(u * 9 + ph[2]);
