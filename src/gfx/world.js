@@ -84,25 +84,32 @@ export function buildWorld(track, scene) {
   return { world, road: surface, setDetail, update };
 }
 
+// The desert beyond the verge, split into tiles so each one is culled on its own when off screen.
+// Same vertex density as one big plane, so it looks the same up close.
 function farDesert(track, material) {
-  const SIZE = 5600, N = 230;
-  const g = new THREE.PlaneGeometry(SIZE, SIZE, N, N).rotateX(-Math.PI / 2);
-  const pos = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    // Finer squares near the middle, where the road is.
-    let x = pos.getX(i), z = pos.getZ(i);
-    const far = Math.hypot(x, z) / (SIZE / 2);
-    let best = Infinity, b = 0;
-    for (let j = 0; j < track.n; j += 3) { const dd = (track.x[j] - x) ** 2 + (track.z[j] - z) ** 2; if (dd < best) { best = dd; b = j; } }
-    const dist = Math.sqrt(best);
-    const y = track.ground(x, z, dist, track.y[b]) - 7 * (1 - smoothstep(48, 76, dist))
-      + smoothstep(0.62, 1.0, far) * (40 + 230 * fbm(x / 640 + 5, z / 640, 4) ** 2); // mountains at the edge
-    pos.setY(i, y); uv.setXY(i, x / 5, z / 5);
+  const SIZE = 5600, TILES = 8, TILE = SIZE / TILES, N = 29;
+  const group = new THREE.Group();
+  for (let ty = 0; ty < TILES; ty++) for (let tx = 0; tx < TILES; tx++) {
+    const cx = -SIZE / 2 + (tx + 0.5) * TILE, cz = -SIZE / 2 + (ty + 0.5) * TILE;
+    const g = new THREE.PlaneGeometry(TILE, TILE, N, N).rotateX(-Math.PI / 2).translate(cx, 0, cz);
+    const pos = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      // Finer squares near the middle, where the road is.
+      const x = pos.getX(i), z = pos.getZ(i);
+      const far = Math.hypot(x, z) / (SIZE / 2);
+      let best = Infinity, b = 0;
+      for (let j = 0; j < track.n; j += 3) { const dd = (track.x[j] - x) ** 2 + (track.z[j] - z) ** 2; if (dd < best) { best = dd; b = j; } }
+      const dist = Math.sqrt(best);
+      const y = track.ground(x, z, dist, track.y[b]) - 7 * (1 - smoothstep(48, 76, dist))
+        + smoothstep(0.62, 1.0, far) * (40 + 230 * fbm(x / 640 + 5, z / 640, 4) ** 2); // mountains at the edge
+      pos.setY(i, y); uv.setXY(i, x / 5, z / 5);
+    }
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, material);
+    m.receiveShadow = true;
+    group.add(m);
   }
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, material);
-  m.receiveShadow = true;
-  return m;
+  return group;
 }
 
 // --- Plants, rocks and signs -------------------------------------------------------------
