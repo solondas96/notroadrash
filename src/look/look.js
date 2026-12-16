@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -30,6 +31,8 @@ style.textContent = `
   #look-load i{display:block;height:6px;margin:14px 0 8px;background:rgba(255,255,255,.18)}
   #look-load em{display:block;height:100%;width:0;background:#f4ede4;transition:width .15s}
   #look-load span{font:400 13px system-ui,sans-serif;opacity:.8}
+  html,body{margin:0;height:100%;overflow:hidden;background:#000}
+  canvas#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
   #look-hud{position:fixed;left:12px;bottom:10px;font:400 13px/1.5 system-ui,sans-serif;color:#f4ede4;text-shadow:0 1px 2px #000;pointer-events:none;white-space:pre}`;
 document.head.append(style);
 const setProgress = (f) => { bar.style.width = `${Math.round(f * 100)}%`; label.textContent = `Loading ${Math.round(f * 100)}%`; };
@@ -37,7 +40,7 @@ const setProgress = (f) => { bar.style.width = `${Math.round(f * 100)}%`; label.
 // --- Renderer, environment and sun ------------------------------------------------------
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.toneMapping = tone;
 renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
@@ -54,16 +57,14 @@ const tex = (name, srgb) => {
   return t;
 };
 const hdrLoader = new RGBELoader(manager);
-const hdrPromise = hdrLoader.loadAsync(`${BASE}look/goegap_road_1k.hdr`);
+const hdrPromise = hdrLoader.loadAsync(`${BASE}look/goegap_1k.hdr`);
+const skyTex = texLoader.load(`${BASE}look/goegap_sky_4k.jpg`);
+skyTex.mapping = THREE.EquirectangularReflectionMapping; skyTex.colorSpace = THREE.SRGBColorSpace;
 
-// The sun in the HDRI: its brightest pixels, mapped to a direction with the equirect convention three.js uses.
-// Measured with a script on goegap_road_1k.hdr: peak at u 0.600, v 0.463 (from the top).
-const SUN_UV = { u: 0.6001, v: 0.4633 };
-const sunDir = (() => {
-  const phi = (SUN_UV.u - 0.5) * Math.PI * 2, theta = (0.5 - SUN_UV.v) * Math.PI;
-  return new THREE.Vector3(Math.cos(theta) * Math.cos(phi), Math.sin(theta), Math.cos(theta) * Math.sin(phi)).normalize();
-})();
-const SUN_RGB = new THREE.Color(1, 0.59, 0.22); // measured colour of the sun pixels, normalised (warm; see ASSETS.md)
+// The sun in goegap_1k.hdr, measured from its 30 brightest pixels: 46.7 degrees up, azimuth 38.8 degrees.
+// Direction in three.js world space (the same convention as the equirect map).
+const SUN_EL = 46.7 * Math.PI / 180, SUN_AZ = 38.8 * Math.PI / 180;
+const sunDir = new THREE.Vector3(Math.cos(SUN_EL) * Math.cos(SUN_AZ), Math.sin(SUN_EL), Math.cos(SUN_EL) * Math.sin(SUN_AZ)).normalize();
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1500);
@@ -72,10 +73,10 @@ scene.fog = new THREE.Fog(new THREE.Color(0.66, 0.7, 0.74), 260, 1200);
 
 const csm = new CSM({
   fade: true, maxFar: 200, cascades: 3, mode: 'practical', shadowMapSize: 2048, shadowBias: -0.0005,
-  lightDirection: sunDir.clone().negate(), lightIntensity: 3.2, lightNear: 1, lightFar: 400, lightMargin: 60,
+  lightDirection: sunDir.clone().negate(), lightIntensity: 3.0, lightNear: 1, lightFar: 400, lightMargin: 60,
   camera, parent: scene,
 });
-for (const l of csm.lights) l.color.copy(SUN_RGB);
+for (const l of csm.lights) l.color.set(0xffffff); // near-white sun lamp
 const hemi = new THREE.HemisphereLight(new THREE.Color(0.7, 0.78, 0.9), new THREE.Color(0.35, 0.3, 0.25), 0.35);
 scene.add(hemi);
 
@@ -145,14 +146,27 @@ const rider = createRacer(CONFIG.player);
 placeRacer(rider, track, START + LEN / 2, 0, 0);
 const bike = createBikeModel(CONFIG.player);
 scene.add(bike.root);
+bike.lod(0); // full detail: hides the far model and the shadow box
 bike.update(rider, track, 0.016);
 bike.root.updateMatrixWorld(true);
 
-// --- Post: AO, light bloom, depth of field (orbit view only), then the tone curve ----------
-const size = new THREE.Vector2();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-composer.addPass(new RenderPass(scene, camera));
+// --- Post: MSAA scene pass, AO at half size, light bloom, depth of field (orbit only), tone curve
+const sceneT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+class ScenePass extends Pass { // draws the scene with MSAA into sceneT, then copies it into the chain
+  constructor() { super(); this.copy = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: sceneT.texture } }, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tDiffuse, vUv); }' })); }
+  render(r, writeBuffer) {
+    r.setRenderTarget(sceneT); r.render(scene, camera);
+    r.setRenderTarget(writeBuffer); this.copy.render(r);
+  }
+}
+const composer = new EffectComposer(renderer);
+composer.addPass(new ScenePass());
 const ao = new GTAOPass(scene, camera, 1, 1);
+const aoSetSize = ao.setSize.bind(ao);
+ao.setSize = (w, h) => aoSetSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); // half resolution
 composer.addPass(ao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.5, 1.0);
 composer.addPass(bloom);
@@ -167,7 +181,7 @@ const look = new THREE.Vector3(), at = new THREE.Vector3();
 let mode = 0, clock = 0;
 function frame(dt) {
   clock += dt;
-  const b = sample(rider.s), fwd = [Math.cos(b.th), Math.sin(b.th)], side = [-Math.sin(b.th), Math.cos(b.th)];
+  const b = sample(rider.s), fwd = [Math.sin(b.th), -Math.cos(b.th)], side = [Math.cos(b.th), Math.sin(b.th)];
   const along = (dist, across, up) => at.set(b.x + fwd[0] * dist + side[0] * across, b.y + up, b.z + fwd[1] * dist + side[1] * across);
   const name = MODES[mode];
   if (name === 'orbit') { // slow orbit, close, shallow depth of field
@@ -191,13 +205,14 @@ function frame(dt) {
 
 // --- Loop, keys and frame time -------------------------------------------------------------
 let last = performance.now(), recent = [], shown = 0;
+const size = new THREE.Vector2();
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   renderer.getDrawingBufferSize(size);
-  composer.setSize(size.x, size.y);
-  ao.setSize(size.x, size.y); bloom.setSize(size.x, size.y);
+  sceneT.setSize(size.x, size.y);
+  composer.setSize(w, h); // CSS size: the composer multiplies by the pixel ratio itself
 }
 window.addEventListener('resize', resize);
 window.addEventListener('keydown', (e) => {
@@ -222,7 +237,7 @@ hdr.mapping = THREE.EquirectangularReflectionMapping;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromEquirectangular(hdr).texture;
 scene.environmentIntensity = 1;
-scene.background = hdr;
+scene.background = skyTex;
 pmrem.dispose();
 resize();
 setProgress(1);
