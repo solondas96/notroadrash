@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createReflections, createSky, installHaze } from './atmosphere.js';
 import { damp } from '../util.js';
+import { createGovernor } from '../governor.js';
 import { CONFIG } from '../config.js';
 
 // Renderer, sun, shadows, sky and the final image treatment.
@@ -107,14 +108,9 @@ export function createStage(canvas, sunDir, calm) {
   const bloomT = Array.from({ length: BLOOM.levels }, () => hdr(1, 1)), blurT = Array.from({ length: BLOOM.levels }, () => hdr(1, 1));
   let sceneT = null;
 
-  // Picture size. Drops a step when frames run slow, and climbs back when there is room.
-  // Auto: judged on a one-second average. Drops at once when that average is over 17.5 ms (60 fps with a
-  // margin). Climbs back only after 10 steady seconds under 14 ms, and never within 60 s of a drop, so the
-  // picture does not bounce between two sizes. Frame times are measured, not assumed, so 120 Hz screens
-  // (about 8 ms frames) are simply under budget and are allowed to climb to full size.
-  const AUTO = { over: 17.5, under: 14, steadySeconds: 10, holdMs: 60000 };
-  let mode = 'auto', preset = CONFIG.quality.presets.high, scale = 1;
-  let winMs = 0, winFrames = 0, steady = 0, hold = 0;
+  // Auto picture size: the governor (src/governor.js) judges frame times and steps through these sizes.
+  const SCALES = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
+  let gov = createGovernor({ levels: SCALES.length }), mode = 'auto', preset = CONFIG.quality.presets.high, scale = 1;
   const limit = () => Math.min(window.devicePixelRatio || 1, preset.pixels);
   const resize = () => {
     const w = window.innerWidth || 1, h = window.innerHeight || 1, pr = limit() * scale;
@@ -127,7 +123,7 @@ export function createStage(canvas, sunDir, calm) {
     blurT.forEach((t, k) => t.setSize(W >> (k + 1), H >> (k + 1)));
     camera.aspect = w / h; camera.updateProjectionMatrix(); finish.uniforms.aspect.value = w / h;
   };
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', () => { resize(); gov.reset(); });
   const setShadow = (px) => {
     if (sun.shadow.mapSize.x === px) return;
     sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null;
@@ -135,7 +131,8 @@ export function createStage(canvas, sunDir, calm) {
   // Picture size, shadows, light shafts, motion blur and grass. Auto starts at High and then adapts.
   const setQuality = (level) => {
     mode = level; preset = CONFIG.quality.presets[level === 'auto' ? 'high' : level];
-    scale = 1; winMs = 0; winFrames = 0; steady = 0; hold = 0; setShadow(preset.shadow); resize();
+    gov = createGovernor({ levels: SCALES.length }); gov.reset(); scale = SCALES[gov.level];
+    setShadow(preset.shadow); resize();
     return preset;
   };
   setQuality(mode === 'auto' ? 'high' : mode);
@@ -154,24 +151,14 @@ export function createStage(canvas, sunDir, calm) {
       try { await renderer.compileAsync(scene, camera); } finally { for (const o of hidden) o.visible = false; }
       this.render(focus, 0, 0, 1 / 60); this.render(focus, 0, 0, 1 / 60);
     },
-    // Measures real frame times and adjusts resolution and shadows to hold a smooth rate.
+    // Feeds one frame time to the governor. Only Auto acts on it.
     watch(ms) {
-      if (mode !== 'auto') return;
-      winMs += ms; winFrames++; hold -= ms;
-      if (winMs < 1000) return;
-      const avg = winMs / winFrames; winMs = 0; winFrames = 0;
-      if (avg > AUTO.over) {
-        steady = 0; hold = AUTO.holdMs;
-        if (scale > 0.5) { scale = Math.max(0.5, scale * 0.82); resize(); }
-        if (scale < 0.7) setShadow(Math.min(preset.shadow, 1024));
-      } else if (avg < AUTO.under) {
-        steady++;
-        if (steady >= AUTO.steadySeconds && hold <= 0 && scale < 1) {
-          scale = Math.min(1, scale * 1.12); steady = 0; resize();
-          if (scale >= 0.7) setShadow(preset.shadow);
-        }
-      } else steady = 0;
+      if (mode !== 'auto' || !gov.frame(ms)) return;
+      scale = SCALES[gov.level]; resize();
+      setShadow(scale < 0.7 ? Math.min(preset.shadow, 1024) : preset.shadow);
     },
+    // Ignore the next moments of frame times: after a tab return, for example.
+    settle() { gov.reset(); },
     render(focus, speed, time, dt) {
       sky.material.uniforms.time.value = time;
       // Shadows follow the action. Snapping to whole shadow texels stops the edges crawling.

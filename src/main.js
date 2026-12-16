@@ -313,6 +313,6 @@ function loop(now) {
   benchFrame(ms);
   requestAnimationFrame(loop);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && race.phase === 'race' && !race.over) setPhase('paused'); last = performance.now(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && race.phase === 'race' && !race.over) setPhase('paused'); last = performance.now(); stage.settle(); });
 if (import.meta.env.DEV && location.hash === '#test') window.game = { models, bench, frame, race, player, rivals, racers, cars, track, rig, stage, hud, begin, wipeOut, draw, placeRacer, input };
 else requestAnimationFrame(loop);
