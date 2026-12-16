@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, fbm, noise2, seededRandom, smoothstep } from '../util.js';
 import { at, ball, box, merge, rod, V } from './geometry.js';
-import { grassTexture, groundTextures, roadTextures, signTexture } from './textures.js';
+import { bushCardTexture, grassTexture, groundTextures, roadTextures, signTexture } from './textures.js';
 
 // The scenery: road, desert, plants, rocks, rails, signs and the start gantry.
 
@@ -67,12 +67,21 @@ export function buildWorld(track, scene) {
   verge.receiveShadow = true;
   world.add(verge, farDesert(track, ground));
 
-  const grass = [];
-  addProps(world, track, tex, grass);
+  const detail = { grass: [], bushes: [], rocks: [], lods: [] };
+  addProps(world, track, tex, detail);
   addRails(world, track);
   addGantry(world, track);
   addWires(world, track);
-  return { world, road: surface, setGrass: (f) => { for (const m of grass) m.count = Math.round(m.userData.full * f); } };
+  // Quality: how many grass blades, bushes and rocks are drawn (a fraction of the full count).
+  const setDetail = (p) => { for (const k of ['grass', 'bushes', 'rocks']) for (const m of detail[k]) m.count = Math.round(m.userData.full * p[k]); };
+  // Each bush patch shows its leaves up close and crossed cards beyond 60 m.
+  const update = (cam) => {
+    for (const [leaves, cards] of detail.lods) {
+      const s = leaves.boundingSphere, far = cam.position.distanceTo(s.center) - s.radius > 60;
+      leaves.visible = !far; cards.visible = far;
+    }
+  };
+  return { world, road: surface, setDetail, update };
 }
 
 function farDesert(track, material) {
@@ -110,7 +119,7 @@ function cactusGeometry(arms) {
   return merge(parts);
 }
 function rockGeometry(seed) {
-  const g = new THREE.IcosahedronGeometry(1, 3), q = g.attributes.position, v = V(0, 0, 0);
+  const g = new THREE.IcosahedronGeometry(1, 2), q = g.attributes.position, v = V(0, 0, 0);
   for (let i = 0; i < q.count; i++) {
     v.fromBufferAttribute(q, i);
     const n = fbm(v.x * 1.5 + seed * 9 + 20, v.y * 1.5 + v.z * 1.9 + 20, 3), chip = noise2(v.x * 4 + v.y * 3 + 30, v.z * 4 + seed + 30);
@@ -122,7 +131,7 @@ function rockGeometry(seed) {
 }
 function bushGeometry() {
   const rng = seededRandom(31), parts = [];
-  for (let i = 0; i < 70; i++) { // thin curved leaves from one root
+  for (let i = 0; i < 10; i++) { // thin curved leaves from one root
     const a = rng() * 6.28, up = 0.35 + rng() * 0.9, l = 0.45 + rng() * 0.5;
     const tip = V(Math.cos(a) * Math.cos(up) * l, Math.sin(up) * l, Math.sin(a) * Math.cos(up) * l);
     parts.push(rod(V(0, -0.04, 0), tip, 0.032, 0.004, 3));
@@ -154,7 +163,7 @@ function scatter(world, track, list, geometry, material, { shadow = true, chunks
   return made;
 }
 
-function addProps(world, track, tex, grassOut) {
+function addProps(world, track, tex, detail) {
   const of = (type) => track.props.list.filter((o) => o.type === type);
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, envMapIntensity: 0.7, ...o });
 
@@ -163,16 +172,22 @@ function addProps(world, track, tex, grassOut) {
     scatter(world, track, cacti.filter((_, j) => j % 4 === i), cactusGeometry(arms), cactus, { tint: (o, c) => c.setHSL(0.2 + (o.turn % 0.06), 0.22, 0.75 + (o.size - 0.75) * 0.3) }));
 
   const rocks = of('rock'), stone = std({ map: tex.detail, normalMap: tex.normal });
-  [1, 2, 3].forEach((seed, i) => scatter(world, track, rocks.filter((_, j) => j % 3 === i), rockGeometry(seed), stone,
-    { tint: (o, c) => c.setHSL(0.045, 0.5, 0.36 + (o.turn % 0.14)), pose: (o) => ({ ry: o.turn, scale: V(o.size * 1.15, o.size, o.size), y: -o.size * 0.08 }) }));
+  [1, 2, 3].forEach((seed, i) => detail.rocks.push(...scatter(world, track, rocks.filter((_, j) => j % 3 === i), rockGeometry(seed), stone,
+    { tint: (o, c) => c.setHSL(0.045, 0.5, 0.36 + (o.turn % 0.14)), pose: (o) => ({ ry: o.turn, scale: V(o.size * 1.15, o.size, o.size), y: -o.size * 0.08 }) })));
 
-  scatter(world, track, of('bush'), bushGeometry(), std({ side: THREE.DoubleSide }), { tint: (o, c) => c.setHSL(0.13 + (o.turn % 0.08), 0.28, 0.32 + (o.size - 0.5) * 0.14) });
+  // Bushes: the same patches twice, as leaves and as cards. Both lists group identically, so they pair up.
+  const bushes = of('bush'), tintBush = (o, c) => c.setHSL(0.13 + (o.turn % 0.08), 0.28, 0.32 + (o.size - 0.5) * 0.14);
+  const leaves = scatter(world, track, bushes, bushGeometry(), std({ side: THREE.DoubleSide }), { chunks: 32, tint: tintBush });
+  const cards = scatter(world, track, bushes, merge([at(new THREE.PlaneGeometry(1.8, 1.5), 0, 0.75, 0), at(new THREE.PlaneGeometry(1.8, 1.5), 0, 0.75, 0, 0, Math.PI / 2)]),
+    std({ map: bushCardTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }), { chunks: 32, tint: tintBush, shadow: false });
+  detail.bushes.push(...leaves, ...cards);
+  leaves.forEach((m, i) => detail.lods.push([m, cards[i]]));
 
   const blade = merge([0, 1, 2].map((i) => at(new THREE.PlaneGeometry(1, 0.8), 0, 0.36, 0, 0, (i * Math.PI) / 3)));
   const up = blade.attributes.normal; for (let i = 0; i < up.count; i++) up.setXYZ(i, 0, 1, 0); // light grass like the ground it grows from
   const grass = std({ map: grassTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
   grass.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
-  grassOut.push(...scatter(world, track, of('grass'), blade, grass, { shadow: false, chunks: 28 }));
+  detail.grass.push(...scatter(world, track, of('grass'), blade, grass, { shadow: false, chunks: 28 }));
 
   // Signs face riders coming toward them.
   const facing = (o, t) => ({ ry: -t.th, scale: V(1, 1, 1) });

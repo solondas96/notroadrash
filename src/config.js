@@ -80,9 +80,9 @@ export const CONFIG = {
   quality: {
     levels: ['auto', 'high', 'medium', 'low'],
     presets: {
-      high:   { pixels: 1.75, shadow: 2048, shafts: true,  blur: true,  grass: 1 },
-      medium: { pixels: 1.25, shadow: 1024, shafts: true,  blur: true,  grass: 0.5 },
-      low:    { pixels: 1,    shadow: 1024, shafts: false, blur: false, grass: 0.2 },
+      high:   { pixels: 1.75, shadow: 2048, shafts: true,  blur: true,  grass: 1,   bushes: 1,   rocks: 1 },
+      medium: { pixels: 1.25, shadow: 1024, shafts: true,  blur: true,  grass: 0.5, bushes: 0.5, rocks: 0.6 },
+      low:    { pixels: 1,    shadow: 1024, shafts: false, blur: false, grass: 0.2, bushes: 0.25, rocks: 0.4 },
     },
   },
 

@@ -108,6 +108,17 @@ export function grassTexture() {
   return texture(c, { repeat: false });
 }
 
+// A cluster of leaf blobs on transparency, for distant bushes drawn as crossed cards.
+export function bushCardTexture() {
+  const c = canvas(128, 128), g = c.getContext('2d'), rng = seededRandom(44);
+  for (let i = 0; i < 70; i++) {
+    const r = 7 + rng() * 15, shade = rng();
+    g.fillStyle = `rgb(${Math.round(60 + shade * 50)},${Math.round(98 + shade * 48)},${Math.round(46 + shade * 18)})`;
+    g.beginPath(); g.ellipse(22 + rng() * 84, 34 + rng() * 74, r, r * 0.72, rng() * 3, 0, Math.PI * 2); g.fill();
+  }
+  return texture(c, { repeat: false });
+}
+
 export function softDot() {
   const c = canvas(64, 64), g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.45, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)');

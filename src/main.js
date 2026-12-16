@@ -45,7 +45,7 @@ function savedQuality() {
 }
 function setQuality(level) {
   try { localStorage.setItem(QUALITY_KEY, level); } catch { /* storage blocked: the choice lasts for this visit */ }
-  world.setGrass(stage.setQuality(level).grass);
+  world.setDetail(stage.setQuality(level));
 }
 const level = savedQuality();
 const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level });
@@ -255,6 +255,7 @@ function draw(dt, real) {
   fx.update(dt, stage.renderer.domElement.height);
   if (race.phase !== 'title') hud.update(player, race, racePosition(player, rivals));
   const fast = smoothstep(38, 88, player.v) * 0.75 + (player.boosting ? 0.55 : 0);
+  world.update(stage.camera);
   stage.render(doll ? point.copy(doll) : models.get(player).root.position, race.phase === 'race' && !doll ? fast : 0, clock, real);
 }
 
