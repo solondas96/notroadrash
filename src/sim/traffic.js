@@ -4,13 +4,13 @@ import { clamp, loopGap, seededRandom, wrap } from '../util.js';
 // Cars and trucks. They keep right, follow the one in front, and brake rather than run into it.
 const cfg = CONFIG.traffic;
 
-export function createTraffic(track) {
+export function createTraffic(track, count = cfg.count) {
   const rng = seededRandom(cfg.seed);
   const bag = Object.entries(cfg.types).flatMap(([type, t]) => Array(t.weight).fill(type));
-  return Array.from({ length: cfg.count }, (_, i) => {
+  return Array.from({ length: count }, (_, i) => {
     const type = bag[Math.floor(rng() * bag.length)];
     const dir = i % 2 ? -1 : 1;
-    const s = cfg.clear + ((i + rng() * 0.7) / cfg.count) * (track.length - cfg.clear - 80);
+    const s = cfg.clear + ((i + rng() * 0.7) / count) * (track.length - cfg.clear - 80);
     const lane = type === 'truck' ? cfg.lanes[1] : cfg.lanes[Math.floor(rng() * 2)];
     const v = cfg.speed[0] + rng() * (cfg.speed[1] - cfg.speed[0]);
     return { type, dir, s, d: lane * dir, v, cruise: v, wheel: 0, braking: 0, passed: false,

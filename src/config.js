@@ -88,6 +88,14 @@ export const CONFIG = {
     },
   },
 
+  // Difficulty: multipliers on the rivals' pace and aggression, and on the number of cars on the road.
+  difficulty: {
+    levels: ['easy', 'normal', 'hard'],
+    easy: { pace: 0.92, aggression: 0.6, traffic: 0.6 },
+    normal: { pace: 1, aggression: 1, traffic: 1 },
+    hard: { pace: 1.08, aggression: 1.4, traffic: 1.2 },
+  },
+
   // F3 performance readout: frame times are averaged and the worst taken over this many seconds.
   perf: { windowSeconds: 2 },
 

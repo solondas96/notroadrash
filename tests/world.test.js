@@ -34,6 +34,20 @@ function raceOnce(seed) {
   return racers.map((r) => ({ finish: r.finishTime, crashes: crashes.get(r) }));
 }
 
+test('difficulty scales the rivals and the traffic', () => {
+  const track = buildTrack();
+  const normal = createRivals(), hard = createRivals();
+  const player = createRacer(INFO);
+  const race = createRace();
+  const mk = (rivals, difficulty) => createWorld({ track, racers: [player, ...rivals], cars: createTraffic(track), race, goal: track.length, difficulty });
+  gridWorld(mk(normal, { pace: 1, aggression: 1 }));
+  gridWorld(mk(hard, { pace: 1.03, aggression: 1.5 }));
+  normal.forEach((r, i) => {
+    assert.ok(Math.abs(hard[i].pace / normal[i].pace - 1.03) < 1e-9, `${r.name}: pace`);
+    assert.ok(Math.abs(hard[i].aggression / normal[i].aggression - 1.5) < 1e-9, `${r.name}: aggression`);
+  });
+});
+
 test('two races with the same seed finish at the same times, with the same crashes', () => {
   const a = raceOnce(7), b = raceOnce(7);
   assert.deepEqual(b, a);

@@ -12,20 +12,25 @@ const arc = (r, a0, a1) => { const p = (a) => `${100 + Math.cos(a) * r} ${100 + 
 const A0 = Math.PI * 0.8, A1 = Math.PI * 2.06;
 
 const LABEL = { auto: 'Auto', ultra: 'Ultra', high: 'High', medium: 'Medium', low: 'Low' };
-// Quality buttons for the title and pause screens.
-function qualityRow(pick) {
-  const row = $('<div class="quality"><span>Quality</span><div class="seg"></div></div>');
-  for (const level of CONFIG.quality.levels) {
-    const b = $(`<button data-q="${level}">${LABEL[level]}</button>`);
+const DIFFICULTY = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+// A row of choice buttons (quality or difficulty).
+function choiceRow(name, attr, levels, labels, pick) {
+  const row = $(`<div class="quality"><span>${name}</span><div class="seg"></div></div>`);
+  for (const level of levels) {
+    const b = $(`<button ${attr}="${level}">${labels[level]}</button>`);
     b.onclick = () => pick(level);
     row.querySelector('.seg').append(b);
   }
   return row;
 }
+// Quality buttons for the title and pause screens.
+const qualityRow = (pick) => choiceRow('Quality', 'data-q', CONFIG.quality.levels, LABEL, pick);
+const difficultyRow = (pick) => choiceRow('Difficulty', 'data-d', CONFIG.difficulty.levels, DIFFICULTY, pick);
 
 export function createHud(track, racers, actions) {
   const ui = document.getElementById('ui');
   const markQuality = (level) => { for (const b of ui.querySelectorAll('[data-q]')) b.classList.toggle('on', b.dataset.q === level); };
+  const markDifficulty = (level) => { for (const b of ui.querySelectorAll('[data-d]')) b.classList.toggle('on', b.dataset.d === level); };
   // The map is the circuit itself, seen from above.
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let i = 0; i < track.n; i++) { x0 = Math.min(x0, track.x[i]); x1 = Math.max(x1, track.x[i]); z0 = Math.min(z0, track.z[i]); z1 = Math.max(z1, track.z[i]); }
@@ -56,7 +61,9 @@ export function createHud(track, racers, actions) {
   title.querySelector('button').onclick = actions.start; paused.querySelector('button').onclick = actions.resume;
   const pick = (level) => { markQuality(level); actions.quality(level); };
   for (const screen of [title, paused]) screen.querySelector('.go-btn').before(qualityRow(pick));
-  markQuality(actions.level);
+  const pickDifficulty = (level) => { markDifficulty(level); actions.difficulty(level); };
+  title.querySelector('.go-btn').before(difficultyRow(pickDifficulty));
+  markQuality(actions.level); markDifficulty(actions.difficultyLevel);
 
   if (matchMedia('(pointer: coarse)').matches) ui.classList.add('has-touch');
   for (const b of touch.querySelectorAll('button')) {

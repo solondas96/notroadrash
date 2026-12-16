@@ -39,11 +39,16 @@ const world = buildWorld(track, stage.scene);
 const fx = createEffects(stage.scene), rig = createCameraRig(stage.camera, calm);
 
 const race = createRace(), player = createRacer(CONFIG.player), rivals = createRivals(), racers = [player, ...rivals];
-const cars = createTraffic(track);
+let difficulty = savedDifficulty();
+let cars = createTraffic(track, Math.round(CONFIG.traffic.count * CONFIG.difficulty[difficulty].traffic));
 const models = new Map();
 for (const r of racers) { const m = createBikeModel(r.info); models.set(r, m); stage.scene.add(m.root); }
 for (const c of cars) { const m = createCarModel(c); models.set(c, m); stage.scene.add(m.root); }
-const sim = createWorld({ track, racers, cars, race, goal: GOAL, emit: onEvent });
+let sim = createWorld({ track, racers, cars, race, goal: GOAL, emit: onEvent, difficulty: CONFIG.difficulty[difficulty] });
+const DIFFICULTY_KEY = 'throttle-riot.difficulty';
+function savedDifficulty() {
+  try { const v = localStorage.getItem(DIFFICULTY_KEY); return CONFIG.difficulty.levels.includes(v) ? v : 'normal'; } catch { return 'normal'; }
+}
 const QUALITY_KEY = 'throttle-riot.quality';
 function savedQuality() {
   try { const v = localStorage.getItem(QUALITY_KEY); return CONFIG.quality.levels.includes(v) ? v : 'auto'; } catch { return 'auto'; }
@@ -55,7 +60,17 @@ function setQuality(level) {
   applyQuality(level);
 }
 const level = savedQuality();
-const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level });
+// Changes the rivals' pace and the traffic. Only between races (from the title screen).
+function setDifficulty(level) {
+  try { localStorage.setItem(DIFFICULTY_KEY, level); } catch { /* storage blocked: the choice lasts for this visit */ }
+  difficulty = level;
+  for (const c of cars) { const m = models.get(c); if (m) stage.scene.remove(m.root); models.delete(c); }
+  cars = createTraffic(track, Math.round(CONFIG.traffic.count * CONFIG.difficulty[level].traffic));
+  for (const c of cars) { const m = createCarModel(c); models.set(c, m); stage.scene.add(m.root); }
+  sim = createWorld({ track, racers, cars, race, goal: GOAL, emit: onEvent, difficulty: CONFIG.difficulty[level] });
+  grid();
+}
+const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level, difficulty: setDifficulty, difficultyLevel: difficulty });
 applyQuality(level);
 await stage.warm(new THREE.Vector3()); // compile every shader while the loading screen is up
 const perf = createPerf(document.getElementById('ui'));
