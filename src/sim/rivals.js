@@ -2,6 +2,7 @@ import { CONFIG } from '../config.js';
 import { clamp, loopGap, wrap } from '../util.js';
 import { createRacer, stepBike } from './bike.js';
 import { reachSide, startAttack } from './combat.js';
+import { rand } from './random.js';
 
 // Rival riders. They ride the same physics as the player and only choose the controls:
 // a line across the road, and a speed that the next few bends will allow.
@@ -70,8 +71,8 @@ export function stepRival(r, track, player, racers, cars, dt) {
     boost: gap > 60 && Math.abs(bend) < 0.002 && r.boost > 0.4,
   }, dt);
 
-  if (!r.attack && r.cooldown <= 0 && Math.random() < r.aggression * CONFIG.combat.rivalRate * dt) {
-    const kind = Math.random() < CONFIG.combat.kickChance ? 'kick' : 'punch';
+  if (!r.attack && r.cooldown <= 0 && rand() < r.aggression * CONFIG.combat.rivalRate * dt) {
+    const kind = rand() < CONFIG.combat.kickChance ? 'kick' : 'punch';
     const side = reachSide(r, racers, kind, track.length);
     if (side) startAttack(r, kind, side);
   }

@@ -1,5 +1,6 @@
 import { CONFIG } from '../config.js';
 import { clamp, damp, smoothstep, wrap } from '../util.js';
+import { rand } from './random.js';
 
 // Motorcycle physics, shared by the player and the rivals.
 //
@@ -113,7 +114,7 @@ export function stepBike(p, track, controls, dt) {
     const hit = floorV - p.vy;
     if (p.air > 0.25) { p.landed = hit; p.squatVel -= Math.min(3.2, hit * 0.4); }
     p.y = floor; p.vy = floorV; p.air = 0;
-    bump = (Math.random() - 0.5) * (p.offRoad ? 26 : 3.2) * Math.min(1, p.v / 35);
+    bump = (rand() - 0.5) * (p.offRoad ? 26 : 3.2) * Math.min(1, p.v / 35);
   } else if (p.y - floor > 0.04) p.air += dt;
   p.height = p.y - floor;
 
@@ -153,7 +154,7 @@ export function hitScenery(p, track, dt) {
     if (over > 0 && over < 1.6) {
       const into = p.v * Math.sin(p.psi) * road.rail;
       p.d = edge * road.rail;
-      if (into > CONFIG.crash.railSpeed && p.invuln <= 0) return 'crash';
+      if (into > CONFIG.crash.railSpeed && p.invuln <= 0) { p.hitBy = 'rail'; return 'crash'; }
       if (into > 0) p.psi *= -0.25;
       p.v *= 1 - (0.5 + into * 0.12) * dt * 3;
       p.leanVel -= road.rail * into * 0.25;
@@ -167,7 +168,7 @@ export function hitScenery(p, track, dt) {
     for (const o of track.props.solids[wrap(c, track.props.solids.length)]) {
       const gap = Math.abs(o.s - p.s);
       if (gap > o.solid + 0.9 + p.v * dt || Math.abs(o.d - p.d) > o.solid + cfg.halfWidth) continue;
-      if (p.v > CONFIG.crash.sceneSpeed) return 'crash';
+      if (p.v > CONFIG.crash.sceneSpeed) { p.hitBy = 'scenery'; return 'crash'; }
       // Slow contact: slide around it.
       p.d += Math.sign(p.d - o.d || 1) * 2 * dt;
       p.v *= 1 - 2.5 * dt;

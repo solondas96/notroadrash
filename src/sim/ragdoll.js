@@ -1,3 +1,4 @@
+// Visual only: uses Math.random, never the race's seeded numbers (see random.js).
 import { CONFIG } from '../config.js';
 
 // Crash physics. The rider becomes points joined by sticks (Verlet ragdoll), and the bike

@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { clamp, damp, loopGap, seededRandom, smoothstep, wrap } from './util.js';
+import { clamp, damp, smoothstep, wrap } from './util.js';
 import { input } from './input.js';
 import * as sound from './audio.js';
-import { buildResults, createRace, lapOf, markFinishes } from './race.js';
+import { buildResults, createRace, lapOf } from './race.js';
 import { buildTrack } from './sim/track.js';
-import { bumpRacers, createRacer, hitScenery, placeRacer, stepBike } from './sim/bike.js';
+import { createRacer, placeRacer, stepBike } from './sim/bike.js';
+import { createWorld, gridWorld, stepWorld } from './sim/world.js';
+import { seedSim } from './sim/random.js';
 import { createRivals, racePosition, stepRival } from './sim/rivals.js';
-import { reachSide, startAttack, stepCombat } from './sim/combat.js';
-import { createTraffic, hitTraffic, stepTraffic } from './sim/traffic.js';
+import { reachSide, startAttack } from './sim/combat.js';
+import { createTraffic } from './sim/traffic.js';
 import { createRagdoll, createWreck, JOINTS, stepRagdoll, stepWreck } from './sim/ragdoll.js';
 import { createStage } from './gfx/stage.js';
 import { buildWorld } from './gfx/world.js';
@@ -37,10 +39,11 @@ const world = buildWorld(track, stage.scene);
 const fx = createEffects(stage.scene), rig = createCameraRig(stage.camera, calm);
 
 const race = createRace(), player = createRacer(CONFIG.player), rivals = createRivals(), racers = [player, ...rivals];
-const cars = createTraffic(track), fresh = cars.map((c) => ({ ...c }));
+const cars = createTraffic(track);
 const models = new Map();
 for (const r of racers) { const m = createBikeModel(r.info); models.set(r, m); stage.scene.add(m.root); }
 for (const c of cars) { const m = createCarModel(c); models.set(c, m); stage.scene.add(m.root); }
+const sim = createWorld({ track, racers, cars, race, goal: GOAL, emit: onEvent });
 const QUALITY_KEY = 'throttle-riot.quality';
 function savedQuality() {
   try { const v = localStorage.getItem(QUALITY_KEY); return CONFIG.quality.levels.includes(v) ? v : 'auto'; } catch { return 'auto'; }
@@ -62,18 +65,12 @@ let slowmo = 0, clock = 0, finalLap = false, lastBeep = 0, wasBoosting = false;
 function setPhase(phase) { race.phase = phase; hud.show(phase); }
 
 function grid() {
-  // The autopilot after the finish gives the player a rival's reduced pace. Take it away again.
-  delete player.pace; delete player.paceNow;
-  racers.forEach((r, i) => {
-    clearCrash(r);
-    Object.assign(r, { health: CONFIG.combat.health, boost: r === player ? 0.4 : 0.3, finishTime: null, invuln: 0, cooldown: 0, gear: 1, rpm: 0.2, boosting: false, draft: 0, accel: 0, throttle: 0, braking: 0, scrape: 0 });
-    const slot = r === player ? racers.length - 1 : i - 1; // the player starts at the back
-    placeRacer(r, track, -6 - slot * CONFIG.rivals.spacing * 0.62, [-4.6, 0, 4.6][slot % 3]);
-  });
-  cars.forEach((c, i) => Object.assign(c, fresh[i]));
+  for (const r of racers) clearCrash(r);
+  gridWorld(sim);
 }
 function begin() {
-  grid(); Object.assign(race, { time: 0, lap: 1, countdown: CONFIG.race.countdown + 0.6, over: 0 });
+  grid(); seedSim(bench.on ? BENCH_SEED : Math.random() * 2 ** 32); // a bench lap is the same race every time
+  Object.assign(race, { time: 0, lap: 1, countdown: CONFIG.race.countdown + 0.6, over: 0 });
   finalLap = false; lastBeep = 0; slowmo = 0; rig.cut(); setPhase('countdown');
 }
 
@@ -84,7 +81,6 @@ function velocityOf(r) {
   return vel.set(Math.sin(a) * r.v, r.vy, -Math.cos(a) * r.v);
 }
 function wipeOut(r, stop = 0.75) {
-  if (r.state !== 'riding') return;
   const m = models.get(r);
   m.lod(0); // the ragdoll needs the detailed rider
   m.update(r, track, 0.016); m.root.updateMatrixWorld(true);
@@ -94,7 +90,7 @@ function wipeOut(r, stop = 0.75) {
   r.wreck = createWreck(m.root.position, v, Math.sign(r.lean) || 1); r.wreck.heading = -(here.th + r.psi);
   stage.scene.attach(m.rider.group); m.rider.group.position.set(0, 0, 0); m.rider.group.rotation.set(0, 0, 0); m.rider.group.scale.set(1, 1, 1);
   m.joints.headUp = null; m.root.visible = true;
-  Object.assign(r, { state: 'crashed', crashTime: 0, attack: null, boosting: false, acc: 0 });
+  r.acc = 0;
   for (let i = 0; i < 14; i++) fx.dust(r.wreck.x, r.wreck.y, r.wreck.z, v.x, v.z, 1.1);
   fx.sparks(r.wreck.x, r.wreck.y, r.wreck.z, v.x, v.z, 40);
   if (r === player) { slowmo = 0.55; rig.shake(1.5); stage.hurt(1); sound.crash(); hud.shout('Wipeout'); }
@@ -107,72 +103,60 @@ function clearCrash(r) {
   r.doll = r.wreck = null; r.state = 'riding';
 }
 function stepCrash(r, dt) {
-  r.crashTime += dt; r.acc += dt;
+  r.acc += dt;
   while (r.acc >= 1 / 120) { r.acc -= 1 / 120; stepRagdoll(r.doll, track, r.s); stepWreck(r.wreck, track, r.s, 1 / 120); }
   r.v = 0; r.boosting = false;
   const w = r.wreck, c = r.doll.pts.hips;
   if (w.contact > 4) { fx.sparks(w.x, w.y - 0.2, w.z, w.vx, w.vz, Math.random() < dt * 90 ? 5 : 0, w.y - 0.28); if (Math.abs(w.d) > track.halfWidth || Math.random() < 0.3) fx.dust(w.x, w.y - 0.2, w.z, w.vx, w.vz, 0.8); }
   if (r.doll.hit > 1.5 && Math.random() < 0.5) fx.dust(c.x, c.y - 0.1, c.z, 0, 0, 0.7);
   if (r === player && r.doll.hit > 5) { sound.thud(r.doll.hit); rig.shake(0.35); }
-  if (r.crashTime < CONFIG.crash.seconds) return;
-  clearCrash(r); // back on the bike, in the lane, where you fell
-  placeRacer(r, track, r.distance, clamp(r.d, -2, 2) > 0 ? 3.85 : 0.2, CONFIG.crash.respawnSpeed);
-  Object.assign(r, { health: CONFIG.combat.health, invuln: CONFIG.crash.invulnSeconds, gear: 1, boost: Math.max(r.boost, 0.25) });
-  if (r === player) rig.cut();
 }
 
 // --- One physics step --------------------------------------------------------------------
 const CB = CONFIG.boost;
 function earn(amount, text) { player.boost = Math.min(1, player.boost + amount); if (text) hud.note(text, true); }
 
+// The race itself runs in src/sim/world.js. Each step, riders drive, then the world reports what happened.
 function step(dt, controls) {
-  for (const r of racers) {
-    r.invuln = Math.max(0, r.invuln - dt);
-    if (r.state === 'crashed') { stepCrash(r, dt); continue; }
-    draft(r, dt);
-    if (r === player && !race.over && !bench.driving) stepBike(r, track, controls, dt);
-    else stepRival(r === player && !bench.driving ? autopilot(r) : r, track, player, racers, cars, dt);
-    const struck = hitScenery(r, track, dt);
-    if (struck === 'crash') wipeOut(r, 0.5);
-    else if (struck === 'scrape') { if (r === player) rig.shake(0.3); sparkAt(r, r.d > 0 ? 0.4 : -0.4, 0.6); }
-    const t = hitTraffic(r, cars, track, dt);
-    if (t.hit === 'crash') { wipeOut(r, t.car.dir < 0 ? -0.12 : 0.55); t.car.v *= 0.6; }
-    else if (t.hit === 'graze') { sparkAt(r, r.d > t.car.d ? -0.4 : 0.4, 0.7); if (r === player) rig.shake(0.5); }
-    if (t.near && !race.over) { earn(CB.nearMiss, 'Near miss'); sound.whoosh(); rig.shake(0.35); }
-    if (r === player && r.landed) {
-      sound.thud(r.landed + 2); rig.shake(Math.min(1, r.landed * 0.16)); wheelPoint(r, 0.7); for (let i = 0; i < 8; i++) fx.smoke(point.x, r.y, point.z, vel.x, vel.z, 0.3);
-      if (r.jump > 0.45) earn(CB.air * Math.min(2, r.jump), `${r.jump.toFixed(1)} s of air`);
+  stepWorld(sim, dt, (r, d) => {
+    if (r === player && !race.over && !bench.driving) stepBike(r, track, controls, d);
+    else stepRival(r === player && !bench.driving ? autopilot(r) : r, track, player, racers, cars, d);
+  });
+  for (const r of racers) if (r.state === 'crashed') stepCrash(r, dt);
+}
+
+// Turns the world's events into sound, camera shake, sparks and messages.
+function onEvent(type, d) {
+  switch (type) {
+    case 'wipe': wipeOut(d.r, d.stop); break;
+    case 'respawn': clearCrash(d.r); if (d.r === player) rig.cut(); break;
+    case 'hit': {
+      const { kind, target, side } = d;
+      track.place(target.s, target.d - side * 0.3, point);
+      velocityOf(target); fx.burst(point.x, target.y + 1.25, point.z, vel.x, vel.z);
+      const mine = d.attacker === player, me = target === player;
+      if (mine || me) { sound.hit(kind === 'kick'); rig.shake(kind === 'kick' ? 0.95 : 0.6); }
+      if (me) stage.hurt(0.7);
+      break;
     }
-    if (r.height > 0.04) r.jump = r.air;
+    case 'takedown': slowmo = 0.5; hud.flash(0.3); sound.crash(); break;
+    case 'note': hud.note(d.text, d.boost); break;
+    case 'scrape': if (d.r === player) rig.shake(0.3); sparkAt(d.r, d.r.d > 0 ? 0.4 : -0.4, 0.6); break;
+    case 'graze': sparkAt(d.r, d.r.d > d.car.d ? -0.4 : 0.4, 0.7); if (d.r === player) rig.shake(0.5); break;
+    case 'near': if (d.r === player) { sound.whoosh(); rig.shake(0.35); } break;
+    case 'landed': {
+      const r = d.r;
+      sound.thud(d.value + 2); rig.shake(Math.min(1, d.value * 0.16)); wheelPoint(r, 0.7);
+      for (let i = 0; i < 8; i++) fx.smoke(point.x, r.y, point.z, vel.x, vel.z, 0.3);
+      break;
+    }
+    case 'bump':
+      if (d.a === player || d.b === player) { sound.bump(); rig.shake(0.4); }
+      sparkAt(d.a, (d.b.d - d.a.d) / 2, 0.6, 4);
+      break;
   }
-  bumpRacers(racers, track, (_, e) => { if (e.a === player || e.b === player) { sound.bump(); rig.shake(0.4); } sparkAt(e.a, (e.b.d - e.a.d) / 2, 0.6, 4); });
-  stepTraffic(cars, racers, track, dt);
-  stepCombat(racers, track, dt, onHit);
-  race.time += dt;
-  markFinishes(racers, race, GOAL);
 }
 
-function onHit({ kind, attacker, target, side, out }) {
-  track.place(target.s, target.d - side * 0.3, point);
-  velocityOf(target); fx.burst(point.x, target.y + 1.25, point.z, vel.x, vel.z);
-  const mine = attacker === player, me = target === player;
-  if (mine || me) { sound.hit(kind === 'kick'); rig.shake(kind === 'kick' ? 0.95 : 0.6); }
-  if (me) stage.hurt(0.7);
-  if (out) { wipeOut(target, 0.8); if (mine) { slowmo = 0.5; hud.flash(0.3); sound.crash(); earn(CB.takedown, `${target.name} is down`); } }
-  else if (mine) earn(CB.hit);
-}
-
-// Riding close behind someone cuts the wind and slowly fills boost.
-function draft(r, dt) {
-  let best = 0;
-  for (const o of [...racers, ...cars]) {
-    if (o === r || o.state === 'crashed' || o.dir < 0) continue;
-    const gap = loopGap(r.s, o.s, track.length);
-    if (gap > 2 && gap < 20 && Math.abs(o.d - r.d) < 1.3) best = Math.max(best, 1 - gap / 24);
-  }
-  r.draft = r.v > 35 ? best : 0;
-  if (r.draft) r.boost = Math.min(1, r.boost + CB.draft * r.draft * dt);
-}
 // After the finish line the game rides for you.
 const autopilot = (r) => Object.assign(r, { clock: r.clock ?? 0, pace: 0.7, corner: 0.7, line: 2, weave: 0, rate: 1, aggression: 0, dodge: r.dodge ?? r.d });
 
@@ -266,7 +250,6 @@ function draw(dt, real) {
 
 // --- Benchmark (/#bench): the autopilot rides one lap on High, then one on Low ---------------
 const BENCH_LEVELS = ['high', 'low'], BENCH_WARM = 30, BENCH_TIMEOUT = 180, BENCH_SEED = 20240601;
-const realRandom = Math.random;
 const bench = { on: false, driving: false, index: 0, level: '', frames: [], goal: null, results: [] };
 const benchPanel = createBenchPanel(document.getElementById('ui'));
 function benchEnv() {
@@ -275,9 +258,8 @@ function benchEnv() {
 }
 function benchStart(index) {
   Object.assign(bench, { index, level: BENCH_LEVELS[index], frames: [], goal: null, on: true });
-  Math.random = seededRandom(BENCH_SEED); // the same race on every lap and every run
   applyQuality(bench.level); // not saved: the player's choice goes back at the end
-  begin();
+  begin(); // seeds the race with BENCH_SEED, so every lap and every run is the same
   // The rival AI drives the player, with calm, steady settings.
   Object.assign(player, { pace: 0.96, paceNow: 0.96, corner: 0.9, line: 0, weave: 0.6, rate: 0.5, aggression: 0, dodge: 0, clock: 0 });
   bench.driving = true;
@@ -297,7 +279,7 @@ function benchFinish(done) {
   bench.on = bench.driving = false;
   if (bench.index + 1 < BENCH_LEVELS.length) benchStart(bench.index + 1);
   else {
-    Math.random = realRandom; applyQuality(savedQuality()); // back to the player's own setting
+    applyQuality(savedQuality()); // back to the player's own setting
     setPhase('paused'); benchPanel.show(formatReport(bench.results, benchEnv()));
   }
 }
