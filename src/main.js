@@ -19,7 +19,7 @@ import { createEffects } from './gfx/particles.js';
 import { createHud } from './ui/hud.js';
 import { createPerf } from './ui/perf.js';
 import { createBenchPanel } from './ui/bench.js';
-import { formatReport, summarize } from './bench.js';
+import { formatReport, slowest, summarize } from './bench.js';
 
 // Ties it together: builds the world, steps the physics, draws the result.
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -52,6 +52,7 @@ function setQuality(level) {
 const level = savedQuality();
 const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level });
 setQuality(level);
+await stage.warm(new THREE.Vector3()); // compile every shader while the loading screen is up
 const perf = createPerf(document.getElementById('ui'));
 
 let slowmo = 0, clock = 0, finalLap = false, lastBeep = 0, wasBoosting = false;
@@ -281,13 +282,15 @@ function benchFrame(ms) {
   if (!bench.on || race.phase !== 'race') return;
   if (bench.goal === null) bench.goal = player.distance + track.length;
   const s = stage.stats();
-  bench.frames.push({ ms, calls: s.calls, tris: s.triangles });
+  bench.frames.push({ ms, calls: s.calls, tris: s.triangles, t: race.time, programs: s.programs });
   const done = player.distance >= bench.goal;
   if (done || race.time > BENCH_TIMEOUT) benchFinish(done, s);
 }
 function benchFinish(done, s) {
   const frames = bench.frames.slice(BENCH_WARM);
-  bench.results.push({ level: bench.level, complete: done, time: race.time, frames: frames.length, ...summarize(frames) });
+  const all = bench.frames;
+  bench.results.push({ level: bench.level, complete: done, time: race.time, frames: frames.length, ...summarize(frames),
+    slow: slowest(all, 5), programs: [all[0]?.programs ?? 0, all.at(-1)?.programs ?? 0] });
   bench.on = bench.driving = false;
   if (bench.index + 1 < BENCH_LEVELS.length) benchStart(bench.index + 1);
   else { setPhase('paused'); benchPanel.show(formatReport(bench.results, benchEnv())); }

@@ -144,8 +144,16 @@ export function createStage(canvas, sunDir, calm) {
   let blurAmount = 0, hurt = 0;
   return {
     renderer, scene, camera, setQuality,
-    stats: () => { const r = renderer.info.render; return { calls: r.calls, triangles: r.triangles, scale, pr: renderer.getPixelRatio(), w: renderer.domElement.width, h: renderer.domElement.height, mode }; },
+    stats: () => { const r = renderer.info.render; return { calls: r.calls, triangles: r.triangles, programs: renderer.info.programs.length, scale, pr: renderer.getPixelRatio(), w: renderer.domElement.width, h: renderer.domElement.height, mode }; },
     hurt(x) { hurt = Math.max(hurt, x); },
+    // Compiles every shader before play starts: all meshes (far LODs, effects, hidden riders) are made visible
+    // for the compile, then put back. Two real frames then compile the post passes and the shadow pass.
+    async warm(focus) {
+      const hidden = [];
+      scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+      try { await renderer.compileAsync(scene, camera); } finally { for (const o of hidden) o.visible = false; }
+      this.render(focus, 0, 0, 1 / 60); this.render(focus, 0, 0, 1 / 60);
+    },
     // Measures real frame times and adjusts resolution and shadows to hold a smooth rate.
     watch(ms) {
       if (mode !== 'auto') return;
