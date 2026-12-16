@@ -81,6 +81,7 @@ function velocityOf(r) {
 function wipeOut(r, stop = 0.75) {
   if (r.state !== 'riding') return;
   const m = models.get(r);
+  m.lod(0); // the ragdoll needs the detailed rider
   m.update(r, track, 0.016); m.root.updateMatrixWorld(true);
   const v = velocityOf(r).multiplyScalar(stop).clone(), joints = {};
   for (const n of JOINTS) joints[n] = m.joints[n].clone().applyMatrix4(m.rider.group.matrixWorld);
@@ -236,12 +237,15 @@ function draw(dt, real) {
   for (const r of racers) {
     const m = models.get(r);
     if (r.state === 'crashed') {
+      m.lod(0);
       for (const n of JOINTS) m.joints[n].copy(r.doll.pts[n]);
       m.rider.place(m.joints);
       const w = r.wreck; m.root.position.set(w.x, w.y - 0.3 + Math.abs(Math.sin(w.roll)) * 0.2, w.z); m.root.rotation.set(-w.flip, w.heading + w.turn, w.roll);
     } else {
       m.update(r, track, dt);
-      if (r !== player && m.root.position.distanceToSquared(stage.camera.position) > 450 * 450) m.root.visible = false;
+      const d = Math.sqrt(m.root.position.distanceToSquared(stage.camera.position));
+      m.lod(r === player ? 0 : d);
+      if (r !== player && d > 450) m.root.visible = false;
     }
     if (r === player && rig.onboard() && r.state === 'riding' && race.phase !== 'title') m.rider.group.traverse((o) => { o.layers.set(1); }); else if (r === player) m.rider.group.traverse((o) => o.layers.set(0));
   }
@@ -264,5 +268,5 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && race.phase === 'race' && !race.over) setPhase('paused'); last = performance.now(); });
-if (import.meta.env.DEV && location.hash === '#test') window.game = { frame, race, player, rivals, racers, cars, track, rig, stage, hud, begin, wipeOut, draw, placeRacer, input };
+if (import.meta.env.DEV && location.hash === '#test') window.game = { models, frame, race, player, rivals, racers, cars, track, rig, stage, hud, begin, wipeOut, draw, placeRacer, input };
 else requestAnimationFrame(loop);

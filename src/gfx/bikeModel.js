@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp, lerp, smoothstep } from '../util.js';
 import { attackReach } from '../sim/combat.js';
-import { at, ball, box, merge, panel, rod, V } from './geometry.js';
+import { at, ball, box, merge, panel, paintGeo, rod, V } from './geometry.js';
 
 // The motorcycle and its rider. Models face -Z, with the origin on the road between the wheels.
 const FRONT = -0.74, REAR = 0.7, R = 0.315;
@@ -21,6 +21,18 @@ const M = {
 
 const lathe = (pts, seg = 40) => new THREE.LatheGeometry(pts.map(([r, x]) => new THREE.Vector2(r, x)), seg).rotateZ(Math.PI / 2);
 let shared; // geometry is built once and used by all eight bikes
+// Far-away bikes: vertex-coloured, so each bike is a handful of draw calls.
+const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15 });
+function farRiderGeo(info) {
+  return merge([
+    paintGeo(box(0.3, 0.5, 0.25, 0, 1.2, 0.1), info.suit),
+    paintGeo(box(0.15, 0.45, 0.17, -0.2, 0.72, 0.05), info.suit),
+    paintGeo(box(0.15, 0.45, 0.17, 0.2, 0.72, 0.05), info.suit),
+    paintGeo(box(0.08, 0.42, 0.08, -0.23, 1.2, -0.12), info.suit),
+    paintGeo(box(0.08, 0.42, 0.08, 0.23, 1.2, -0.12), info.suit),
+    paintGeo(ball(0.13, 0.14, 0.14, 0, 1.52, -0.28, 8), info.helmet),
+  ]);
+}
 function parts() {
   if (shared) return shared;
   const tyre = (w) => lathe([[0.215, -w], [0.25, -w * 1.02], [0.285, -w * 0.92], [0.305, -w * 0.6], [R, 0], [0.305, w * 0.6], [0.285, w * 0.92], [0.25, w * 1.02], [0.215, w]]);
@@ -40,8 +52,7 @@ function parts() {
   shared = {
     front: { tyre: tyre(0.062), rim: rim(0.058), disc: merge([disc(-0.085, 0.15), disc(0.085, 0.15)]) },
     rear: { tyre: tyre(0.098), rim: rim(0.09), disc: disc(0.1, 0.1) },
-    paint: merge([fairing, tail]),
-    tank,
+    paint: merge([fairing, tail, tank]),
     accent: merge([stripe(-0.222), stripe(0.222), panel([[-0.5, 0.99], [-0.66, 1.07], [-0.95, 1.112], [-0.95, 1.095], [-0.66, 1.04]], 0.1, { bevel: 0.01 }), panel([[0.3, 1.045], [0.05, 1.066], [0.05, 1.05], [0.3, 1.025]], 0.09, { bevel: 0.006 })]),
     dark: merge([
       panel([[0.3, 0.72], [-0.2, 0.76], [-0.3, 0.46], [-0.16, 0.27], [0.24, 0.26], [0.36, 0.44]], 0.36, { bevel: 0.04 }), // engine
@@ -74,10 +85,10 @@ const limbGeo = (r0, r1, r2 = r0) => {
 const UP = V(0, 1, 0), tmpA = V(0, 0, 0), tmpB = V(0, 0, 0), tmpM = new THREE.Matrix4();
 
 function buildRider(info) {
-  const g = new THREE.Group();
+  const g = new THREE.Group(), meshes = [];
   const suit = mat({ color: info.suit, roughness: 0.48, metalness: 0.08 }), trim = mat({ color: info.bike, roughness: 0.45 }), glove = mat({ color: '#101114', roughness: 0.6 });
   const accent = mat({ color: info.accent, roughness: 0.45 });
-  const add = (geo, m, parent = g) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; parent.add(o); return o; };
+  const add = (geo, m, parent = g) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; o.userData.cast = true; parent.add(o); meshes.push(o); return o; };
   const limbs = [];
   const limb = (a, b, r0, r1, r2, m, joint) => { limbs.push([add(limbGeo(r0, r1, r2), m), a, b]); if (joint) limbs.push([add(new THREE.SphereGeometry(joint, 14, 10), m), b]); };
   for (const s of ['L', 'R']) {
@@ -118,7 +129,7 @@ function buildRider(info) {
     helmet.position.copy(J.head); orient(helmet, J.headUp || V(0, 0, 0).subVectors(J.head, J.chest), across);
     for (const [b, s] of boots) { b.position.copy(J['ft' + s]); orient(b, V(0, 0, 0).subVectors(J['kn' + s], J['ft' + s]), V(0, 0, 0).subVectors(J.hpR, J.hpL)); if (J.headUp) b.rotation.set(-0.3, 0, 0); }
   };
-  return { group: g, place };
+  return { group: g, place, meshes };
 }
 
 // Two-bone reach: where the elbow or knee goes so the hand or foot lands on its target.
@@ -134,19 +145,21 @@ export function createBikeModel(info) {
   const P = parts(), root = new THREE.Group(), tilt = new THREE.Group(), body = new THREE.Group(), fork = new THREE.Group();
   const coat = paint(info.bike), accent = paint(info.accent);
   const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 0.06, 0.04) });
-  const add = (geo, m, parent) => { const o = new THREE.Mesh(geo, m); o.castShadow = m !== tail && m !== M.head && m !== M.glass; parent.add(o); return o; };
+  const full = []; // every detailed mesh, switched off when the bike is far away
+  const add = (geo, m, parent) => { const o = new THREE.Mesh(geo, m); o.castShadow = m !== tail && m !== M.head && m !== M.glass; o.userData.cast = o.castShadow; parent.add(o); full.push(o); return o; };
   root.rotation.order = 'YXZ';
   root.add(tilt); tilt.add(body, fork);
-  add(P.paint, coat, body); add(P.tank, coat, body); add(P.accent, accent, body); add(P.dark, M.dark, body); add(P.metal, M.metal, body); add(P.pipe, M.pipe, body);
+  add(P.paint, coat, body); add(P.accent, accent, body); add(P.dark, M.dark, body); add(P.metal, M.metal, body); add(P.pipe, M.pipe, body);
   add(P.glass, M.glass, body); add(P.head, M.head, body); add(P.tail, tail, body); add(P.fork, M.gold, body);
   add(P.fender, coat, fork); add(P.forkLow, M.metal, fork);
   const wheel = (w, z, parent) => { const g = new THREE.Group(); add(w.tyre, M.rubber, g); add(w.rim, accent, g); add(w.disc, M.metal, g); g.position.set(0, R, z); parent.add(g); return g; };
   const front = wheel(P.front, FRONT, fork), rear = wheel(P.rear, REAR, tilt);
-  const flame = add(new THREE.ConeGeometry(0.055, 0.6, 12, 1, true).translate(0, 0.3, 0).rotateX(Math.PI / 2 - 0.42), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.6, 7), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), body);
-  flame.position.set(0.216, 0.565, 0.86); flame.castShadow = false;
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.6, 12, 1, true).translate(0, 0.3, 0).rotateX(Math.PI / 2 - 0.42), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.6, 7), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  flame.position.set(0.216, 0.565, 0.86); body.add(flame);
 
   const rider = buildRider(info);
   root.add(rider.group);
+  full.push(...rider.meshes);
   const J = { headUp: V(0, 1, 0) };
   for (const n of ['hips', 'chest', 'head', 'shL', 'shR', 'elL', 'elR', 'haL', 'haR', 'hpL', 'hpR', 'knL', 'knR', 'ftL', 'ftR']) J[n] = V(0, 0, 0);
   const pole = V(0, 0, 0);
@@ -176,9 +189,31 @@ export function createBikeModel(info) {
     rider.place(J);
   };
 
+  // Far bikes: one mesh per part, plus one box that only casts a shadow past 25 m.
+  const far = [
+    new THREE.Mesh(merge([paintGeo(P.paint, info.bike), paintGeo(P.accent, info.accent), paintGeo(P.dark, '#1a1b1f'), paintGeo(P.metal, '#a7acb3'), paintGeo(P.fork, '#c8963c'), paintGeo(P.pipe, '#8d8a88'), paintGeo(P.glass, '#0b0e14'), paintGeo(P.head, '#ffe9b0'), paintGeo(P.tail, '#ff3030'), paintGeo(P.fender, info.bike), paintGeo(P.forkLow, '#a7acb3')]), farMat),
+    new THREE.Mesh(merge([paintGeo(P.front.tyre, '#141416'), paintGeo(P.front.rim, info.accent), paintGeo(P.front.disc, '#a7acb3')]), farMat),
+    new THREE.Mesh(merge([paintGeo(P.rear.tyre, '#141416'), paintGeo(P.rear.rim, info.accent), paintGeo(P.rear.disc, '#a7acb3')]), farMat),
+    new THREE.Mesh(farRiderGeo(info), farMat),
+  ];
+  body.add(far[0]); front.add(far[1]); rear.add(far[2]); rider.group.add(far[3]);
+  const proxy = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 1.9).translate(0, 0.8, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  proxy.visible = false; tilt.add(proxy);
+  let level = -1;
+
   const here = {};
   return {
     root, rider, joints: J, tilt,
+    // Picks the detail level from the distance to the camera: full under 25 m, full without shadow
+    // to 40 m, then the simple model. Shadows come from the full model up close and the box beyond.
+    lod(dist) {
+      const next = dist < 25 ? 0 : dist < 40 ? 1 : 2;
+      if (next === level) return;
+      level = next;
+      for (const m of full) { m.visible = next < 2; m.castShadow = next === 0 && m.userData.cast; }
+      for (const m of far) { m.visible = next === 2; m.castShadow = false; }
+      proxy.visible = next > 0; proxy.castShadow = next > 0;
+    },
     // Puts the whole model where the physics says the bike is.
     update(r, track, dt) {
       track.sample(r.s, here);
