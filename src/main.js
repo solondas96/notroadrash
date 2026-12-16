@@ -8,6 +8,7 @@ import { buildTrack } from './sim/track.js';
 import { createRacer, placeRacer, stepBike } from './sim/bike.js';
 import { createWorld, gridWorld, stepWorld } from './sim/world.js';
 import { seedSim } from './sim/random.js';
+import { recordTimes } from './best.js';
 import { createRivals, racePosition, stepRival } from './sim/rivals.js';
 import { reachSide, startAttack } from './sim/combat.js';
 import { createTraffic } from './sim/traffic.js';
@@ -63,12 +64,28 @@ const level = savedQuality();
 // Changes the rivals' pace and the traffic. Only between races (from the title screen).
 function setDifficulty(level) {
   try { localStorage.setItem(DIFFICULTY_KEY, level); } catch { /* storage blocked: the choice lasts for this visit */ }
-  difficulty = level;
+  difficulty = level; hud.setBests(level, bests[level]);
   for (const c of cars) { const m = models.get(c); if (m) stage.scene.remove(m.root); models.delete(c); }
   cars = createTraffic(track, Math.round(CONFIG.traffic.count * CONFIG.difficulty[level].traffic));
   for (const c of cars) { const m = createCarModel(c); models.set(c, m); stage.scene.add(m.root); }
   sim = createWorld({ track, racers, cars, race, goal: GOAL, emit: onEvent, difficulty: CONFIG.difficulty[level] });
   grid();
+}
+// Best lap and best race for each difficulty. Bench laps are never recorded.
+const BEST_KEY = 'throttle-riot.best';
+let bests = (() => { try { return JSON.parse(localStorage.getItem(BEST_KEY)) ?? {}; } catch { return {}; } })();
+function saveBests() { try { localStorage.setItem(BEST_KEY, JSON.stringify(bests)); } catch { /* storage blocked: the best lasts for this visit */ } }
+let lapStart = 0, run = { lap: null, newLap: false, newRace: false }; // this race's own best lap, and what is new
+function recordLap(t) {
+  if (bench.on) return;
+  const res = recordTimes(bests, difficulty, { lap: t });
+  bests = res.bests; saveBests();
+  run.lap = run.lap === null ? t : Math.min(run.lap, t); run.newLap ||= res.lap;
+}
+function recordRace(t) {
+  if (bench.on) return;
+  const res = recordTimes(bests, difficulty, { race: t });
+  bests = res.bests; saveBests(); run.newRace ||= res.race;
 }
 const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level, difficulty: setDifficulty, difficultyLevel: difficulty });
 applyQuality(level);
@@ -87,6 +104,7 @@ function begin() {
   grid(); seedSim(bench.on ? BENCH_SEED : Math.random() * 2 ** 32); // a bench lap is the same race every time
   Object.assign(race, { time: 0, lap: 1, countdown: CONFIG.race.countdown + 0.6, over: 0 });
   finalLap = false; lastBeep = 0; slowmo = 0; rig.cut(); setPhase('countdown');
+  lapStart = 0; run = { lap: null, newLap: false, newRace: false };
 }
 
 // --- Crashing ----------------------------------------------------------------------------
@@ -222,12 +240,12 @@ function frame(real) {
     if (player.boosting && !wasBoosting) { sound.boost(); rig.shake(0.4); }
     wasBoosting = player.boosting;
     const lap = lapOf(player.distance, track.length);
-    if (lap > race.lap) { race.lap = lap; if (lap === CONFIG.race.laps && !finalLap) { finalLap = true; hud.shout('Final lap'); } }
-    if (player.finishTime !== null && !race.over) { race.over = 0.001; hud.shout('Finish'); sound.beep(true); }
+    if (lap > race.lap) { recordLap(race.time - lapStart); lapStart = race.time; race.lap = lap; if (lap === CONFIG.race.laps && !finalLap) { finalLap = true; hud.shout('Final lap'); } }
+    if (player.finishTime !== null && !race.over) { race.over = 0.001; hud.shout('Finish'); sound.beep(true); recordLap(player.finishTime - lapStart); recordRace(player.finishTime); }
     if (race.over) {
       race.over += real;
       if (race.over > 2.6 && race.phase === 'race') setPhase('results');
-      if (race.phase === 'results' && (race.shown ?? 0) < race.over - 0.5) { race.shown = race.over; const focus = document.activeElement?.className === 'go-btn'; hud.results(buildResults(racers)); if (focus) document.querySelector('.results button')?.focus(); }
+      if (race.phase === 'results' && (race.shown ?? 0) < race.over - 0.5) { race.shown = race.over; const focus = document.activeElement?.className === 'go-btn'; hud.results(buildResults(racers), { best: bests[difficulty], ...run }); if (focus) document.querySelector('.results button')?.focus(); }
     } else race.shown = 0;
     for (const r of racers) trail(r, dt);
   }
@@ -299,7 +317,7 @@ function benchFinish(done) {
   }
 }
 
-grid(); hud.show('title');
+grid(); hud.show('title'); hud.setBests(difficulty, bests[difficulty]);
 if (location.hash === '#bench') { window.bench = bench; benchStart(0); }
 let last = performance.now();
 function loop(now) {

@@ -55,7 +55,7 @@ export function createHud(track, racers, actions) {
   const shout = $('<div class="shout"></div>'), flash = $('<div class="flash"></div>');
   const title = $(`<div class="screen"><h1>Throttle<br>Riot</h1><p>Two laps of open desert, seven rivals, and no rule against kicking them off their bikes.</p>
     <div class="keys">${[['W', 'Throttle'], ['S', 'Brake'], ['A', 'Lean left'], ['D', 'Lean right'], ['Space', 'Boost'], ['J', 'Punch left'], ['K', 'Punch right'], ['L', 'Kick'], ['C', 'Camera'], ['M', 'Mute'], ['P', 'Pause']].map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
-    <p>Brake for the sharp bends. Near misses, jumps and hits fill your boost.</p><button class="go-btn">Start race</button></div>`);
+    <p>Brake for the sharp bends. Near misses, jumps and hits fill your boost.</p><p class="best"></p><button class="go-btn">Start race</button></div>`);
   const paused = $('<div class="screen" hidden><h2>Paused</h2><button class="go-btn">Resume</button></div>');
   const results = $('<div class="screen results" hidden></div>');
   const touch = $(`<div class="touch" hidden>${[['left', '◀', 'left:12px;bottom:24px;width:78px;height:78px;font-size:26px'], ['right', '▶', 'left:98px;bottom:24px;width:78px;height:78px;font-size:26px'], ['brake', 'Brake', 'right:14px;bottom:24px;width:78px;height:78px'], ['boost', 'Boost', 'right:100px;bottom:24px;width:76px;height:76px'], ['punchLeft', 'Punch ◀', 'right:96px;bottom:110px'], ['punchRight', 'Punch ▶', 'right:16px;bottom:110px'], ['kick', 'Kick', 'right:56px;bottom:184px'], ['pause', 'II', 'left:50%;top:64px;width:46px;height:46px;margin-left:-23px']].map(([k, t, s]) => `<button data-k="${k}" style="${s}">${t}</button>`).join('')}</div>`);
@@ -105,9 +105,15 @@ export function createHud(track, racers, actions) {
     shout(t, animate = true) { shout.className = 'shout'; text(shout, t); if (animate) { void shout.offsetWidth; shout.classList.add('go'); } },
     note(t, boost) { const n = document.createElement('div'); n.textContent = t; if (boost) { const s = document.createElement('small'); s.textContent = '+ boost'; n.append(s); } el.feed.append(n); while (el.feed.children.length > 3) el.feed.firstChild.remove(); setTimeout(() => n.remove(), 1500); },
     flash(a) { flash.style.transition = 'none'; flash.style.opacity = a; requestAnimationFrame(() => requestAnimationFrame(() => { flash.style.transition = 'opacity .35s'; flash.style.opacity = 0; })); },
-    results(rows) {
+    setBests(level, best = {}) {
+      title.querySelector('.best').textContent = best.race == null && best.lap == null ? `No best times yet on ${DIFFICULTY[level]}.`
+        : `Best on ${DIFFICULTY[level]}: race ${best.race == null ? '-' : formatTime(best.race)}, lap ${best.lap == null ? '-' : formatTime(best.lap)}.`;
+    },
+    results(rows, s = {}) {
       const place = rows.findIndex((r) => r.me) + 1, won = place <= 3;
+      const best = s.best ?? {}, mark = (label, t, fresh) => (t == null ? '' : `<span>${label} <b>${formatTime(t)}</b>${fresh ? ' <i class="new">New best</i>' : ''}</span>`);
       results.replaceChildren($(`<h2>${place === 1 ? 'You won' : won ? 'On the podium' : 'Finished ' + place + suffix(place)}</h2>`),
+        $(`<p class="best">${mark('Best race', best.race, s.newRace)}${mark('Best lap', best.lap, s.newLap)}</p>`),
         $(`<table>${rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${r.bike}"></i>${r.name}</td><td>${r.time === null ? 'still riding' : formatTime(r.time)}</td></tr>`).join('')}</table>`), $('<button class="go-btn">Race again</button>'));
       results.querySelector('button').onclick = actions.start; results.scrollTop = 0;
     },
