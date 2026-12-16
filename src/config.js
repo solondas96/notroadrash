@@ -33,7 +33,7 @@ export const CONFIG = {
   boost: {
     power: 2.1,           // engine multiplier
     use: 0.3, idle: 0.012,
-    hit: 0.16, takedown: 0.45, nearMiss: 0.14, air: 0.12, draft: 0.09, // how you earn it
+    hit: 0.16, takedown: 0.45, nearMiss: 0.14, air: 0.12, draft: 0.18, // how you earn it
   },
 
   crash: {

@@ -45,6 +45,8 @@ let slowmo = 0, clock = 0, finalLap = false, lastBeep = 0, wasBoosting = false;
 function setPhase(phase) { race.phase = phase; hud.show(phase); }
 
 function grid() {
+  // The autopilot after the finish gives the player a rival's reduced pace. Take it away again.
+  delete player.pace; delete player.paceNow;
   racers.forEach((r, i) => {
     clearCrash(r);
     Object.assign(r, { health: CONFIG.combat.health, boost: r === player ? 0.4 : 0.3, finishTime: null, invuln: 0, cooldown: 0, gear: 1, rpm: 0.2, boosting: false, draft: 0, accel: 0, throttle: 0, braking: 0, scrape: 0 });
@@ -109,7 +111,7 @@ function step(dt, controls) {
   for (const r of racers) {
     r.invuln = Math.max(0, r.invuln - dt);
     if (r.state === 'crashed') { stepCrash(r, dt); continue; }
-    draft(r);
+    draft(r, dt);
     if (r === player && !race.over) stepBike(r, track, controls, dt);
     else stepRival(r === player ? autopilot(r) : r, track, player, racers, cars, dt);
     const struck = hitScenery(r, track, dt);
@@ -143,7 +145,7 @@ function onHit({ kind, attacker, target, side, out }) {
 }
 
 // Riding close behind someone cuts the wind and slowly fills boost.
-function draft(r) {
+function draft(r, dt) {
   let best = 0;
   for (const o of [...racers, ...cars]) {
     if (o === r || o.state === 'crashed' || o.dir < 0) continue;
@@ -151,7 +153,7 @@ function draft(r) {
     if (gap > 2 && gap < 20 && Math.abs(o.d - r.d) < 1.3) best = Math.max(best, 1 - gap / 24);
   }
   r.draft = r.v > 35 ? best : 0;
-  if (r.draft) r.boost = Math.min(1, r.boost + CB.draft * r.draft * 0.016);
+  if (r.draft) r.boost = Math.min(1, r.boost + CB.draft * r.draft * dt);
 }
 // After the finish line the game rides for you.
 const autopilot = (r) => Object.assign(r, { clock: r.clock ?? 0, pace: 0.7, corner: 0.7, line: 2, weave: 0, rate: 1, aggression: 0, dodge: r.dodge ?? r.d });
