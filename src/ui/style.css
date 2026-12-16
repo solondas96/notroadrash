@@ -63,3 +63,5 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .has-touch .dial { bottom: auto; top: clamp(112px, 25vmin, 200px); width: 130px; }
 @media (max-height: 480px) { .has-touch .dial { top: 8px; right: 128px; width: 112px; } .has-touch .bars { top: 112px; } .screen p:first-of-type { display: none; } }
 @media (prefers-reduced-motion: reduce) { .feed div, .shout.go { animation-duration: .01s; animation-fill-mode: none; } }
+.bench { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: auto; width: min(640px, 92vw); padding: 20px 24px; background: rgba(12, 10, 18, .92); border-top: 4px solid var(--sun); }
+.bench pre { margin: 0 0 16px; font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; color: var(--ink); text-shadow: none; }

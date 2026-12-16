@@ -18,6 +18,8 @@ import { createCameraRig } from './gfx/camera.js';
 import { createEffects } from './gfx/particles.js';
 import { createHud } from './ui/hud.js';
 import { createPerf } from './ui/perf.js';
+import { createBenchPanel } from './ui/bench.js';
+import { formatReport, summarize } from './bench.js';
 
 // Ties it together: builds the world, steps the physics, draws the result.
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -125,8 +127,8 @@ function step(dt, controls) {
     r.invuln = Math.max(0, r.invuln - dt);
     if (r.state === 'crashed') { stepCrash(r, dt); continue; }
     draft(r, dt);
-    if (r === player && !race.over) stepBike(r, track, controls, dt);
-    else stepRival(r === player ? autopilot(r) : r, track, player, racers, cars, dt);
+    if (r === player && !race.over && !bench.driving) stepBike(r, track, controls, dt);
+    else stepRival(r === player && !bench.driving ? autopilot(r) : r, track, player, racers, cars, dt);
     const struck = hitScenery(r, track, dt);
     if (struck === 'crash') wipeOut(r, 0.5);
     else if (struck === 'scrape') { if (r === player) rig.shake(0.3); sparkAt(r, r.d > 0 ? 0.4 : -0.4, 0.6); }
@@ -259,15 +261,49 @@ function draw(dt, real) {
   stage.render(doll ? point.copy(doll) : models.get(player).root.position, race.phase === 'race' && !doll ? fast : 0, clock, real);
 }
 
+// --- Benchmark (/#bench): the autopilot rides one lap on High, then one on Low ---------------
+const BENCH_LEVELS = ['high', 'low'], BENCH_WARM = 30, BENCH_TIMEOUT = 180;
+const bench = { on: false, driving: false, index: 0, level: '', frames: [], goal: null, results: [] };
+const benchPanel = createBenchPanel(document.getElementById('ui'));
+function benchEnv() {
+  const s = stage.stats();
+  return { width: innerWidth, height: innerHeight, dpr: devicePixelRatio, scale: s.scale, buffer: `${s.w}x${s.h}`, warm: BENCH_WARM };
+}
+function benchStart(index) {
+  Object.assign(bench, { index, level: BENCH_LEVELS[index], frames: [], goal: null, on: true });
+  setQuality(bench.level); // through the real quality setting
+  begin();
+  // The rival AI drives the player, with calm, steady settings.
+  Object.assign(player, { pace: 0.96, paceNow: 0.96, corner: 0.9, line: 0, weave: 0.6, rate: 0.5, aggression: 0, dodge: 0, clock: 0 });
+  bench.driving = true;
+}
+function benchFrame(ms) {
+  if (!bench.on || race.phase !== 'race') return;
+  if (bench.goal === null) bench.goal = player.distance + track.length;
+  const s = stage.stats();
+  bench.frames.push({ ms, calls: s.calls, tris: s.triangles });
+  const done = player.distance >= bench.goal;
+  if (done || race.time > BENCH_TIMEOUT) benchFinish(done, s);
+}
+function benchFinish(done, s) {
+  const frames = bench.frames.slice(BENCH_WARM);
+  bench.results.push({ level: bench.level, complete: done, time: race.time, frames: frames.length, ...summarize(frames) });
+  bench.on = bench.driving = false;
+  if (bench.index + 1 < BENCH_LEVELS.length) benchStart(bench.index + 1);
+  else { setPhase('paused'); benchPanel.show(formatReport(bench.results, benchEnv())); }
+}
+
 grid(); hud.show('title');
+if (location.hash === '#bench') { window.bench = bench; benchStart(0); }
 let last = performance.now();
 function loop(now) {
   const ms = now - last; last = now;
   if (ms > 0 && ms < 200 && race.phase !== 'paused') stage.watch(ms);
   frame(clamp(ms / 1000, 0.001, 0.05));
   perf.frame(ms, stage);
+  benchFrame(ms);
   requestAnimationFrame(loop);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && race.phase === 'race' && !race.over) setPhase('paused'); last = performance.now(); });
-if (import.meta.env.DEV && location.hash === '#test') window.game = { models, frame, race, player, rivals, racers, cars, track, rig, stage, hud, begin, wipeOut, draw, placeRacer, input };
+if (import.meta.env.DEV && location.hash === '#test') window.game = { models, bench, frame, race, player, rivals, racers, cars, track, rig, stage, hud, begin, wipeOut, draw, placeRacer, input };
 else requestAnimationFrame(loop);
