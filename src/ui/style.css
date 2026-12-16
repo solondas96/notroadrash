@@ -49,6 +49,11 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .results td { padding: .28em .7em .28em 0; } .results td:last-child { text-align: right; padding-right: 0; }
 .results tr.me { color: var(--sun); } .results i { display: inline-block; width: .5em; height: .9em; margin-right: .55em; transform: skewX(-14deg); vertical-align: -.08em; }
 
+.quality { display: flex; align-items: center; gap: 14px; font-size: clamp(16px, 2.4vmin, 22px); }
+.quality .seg { display: flex; gap: 6px; }
+.quality button { padding: .3em .85em; background: rgba(255, 246, 232, .14); transform: skewX(-10deg); text-shadow: none; }
+.quality button.on { background: var(--sun); color: #1b0d08; }
+.perf { position: absolute; left: 12px; top: 46%; margin: 0; padding: 8px 10px; background: rgba(0, 0, 0, .62); color: #d8ffd0; font: 12px/1.45 ui-monospace, Menlo, monospace; text-shadow: none; white-space: pre; }
 .touch { position: absolute; inset: 0; display: none; }
 .has-touch .touch { display: block; }
 .has-touch .keys { display: none; }

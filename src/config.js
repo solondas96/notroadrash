@@ -76,11 +76,24 @@ export const CONFIG = {
 
   race: { laps: 2, countdown: 3, messageSeconds: 1.5 },
 
+  // Quality presets. Auto starts at High and then adapts the picture size to the frame rate.
+  quality: {
+    levels: ['auto', 'high', 'medium', 'low'],
+    presets: {
+      high:   { pixels: 1.75, shadow: 2048, shafts: true,  blur: true,  grass: 1 },
+      medium: { pixels: 1.25, shadow: 1024, shafts: true,  blur: true,  grass: 0.5 },
+      low:    { pixels: 1,    shadow: 1024, shafts: false, blur: false, grass: 0.2 },
+    },
+  },
+
+  // F3 performance readout: frame times are averaged and the worst taken over this many seconds.
+  perf: { windowSeconds: 2 },
+
   controls: {
     throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'],
     left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
     boost: ['Space', 'ShiftLeft'],
     punchLeft: ['KeyJ'], punchRight: ['KeyK'], kick: ['KeyL'],
-    pause: ['KeyP', 'Escape'], confirm: ['Enter'], mute: ['KeyM'], camera: ['KeyC'],
+    pause: ['KeyP', 'Escape'], confirm: ['Enter'], mute: ['KeyM'], camera: ['KeyC'], overlay: ['F3'],
   },
 };

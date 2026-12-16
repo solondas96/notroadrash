@@ -5,6 +5,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { createReflections, createSky, installHaze } from './atmosphere.js';
 import { damp } from '../util.js';
+import { CONFIG } from '../config.js';
 
 // Renderer, sun, shadows, sky and the final image treatment.
 const FINISH = {
@@ -67,22 +68,34 @@ export function createStage(canvas, sunDir, calm) {
   composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(finish);
 
   // Picture size. Drops a step when frames run slow, and climbs back when there is room.
-  let scale = 1, slow = 0, quick = 0;
-  const limit = () => Math.min(window.devicePixelRatio || 1, 1.75);
+  let mode = 'auto', preset = CONFIG.quality.presets.high, scale = 1, slow = 0, quick = 0;
+  const limit = () => Math.min(window.devicePixelRatio || 1, preset.pixels);
   const resize = () => {
     const w = window.innerWidth || 1, h = window.innerHeight || 1, pr = limit() * scale;
     renderer.setPixelRatio(pr); renderer.setSize(w, h, false); composer.setPixelRatio(pr); composer.setSize(w, h);
     camera.aspect = w / h; camera.updateProjectionMatrix(); finish.uniforms.aspect.value = w / h;
   };
   window.addEventListener('resize', resize); resize();
+  const setShadow = (px) => {
+    if (sun.shadow.mapSize.x === px) return;
+    sun.shadow.mapSize.set(px, px); sun.shadow.map?.dispose(); sun.shadow.map = null;
+  };
+  // Picture size, shadows, light shafts, motion blur and grass. Auto starts at High and then adapts.
+  const setQuality = (level) => {
+    mode = level; preset = CONFIG.quality.presets[level === 'auto' ? 'high' : level];
+    scale = 1; slow = 0; quick = 0; setShadow(preset.shadow); resize();
+    return preset;
+  };
 
   const p = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), fwd = new THREE.Vector3();
   let blur = 0, hurt = 0;
   return {
-    renderer, scene, camera,
+    renderer, scene, camera, setQuality,
+    stats: () => { const r = renderer.info.render; return { calls: r.calls, triangles: r.triangles, scale, pr: renderer.getPixelRatio(), w: renderer.domElement.width, h: renderer.domElement.height, mode }; },
     hurt(x) { hurt = Math.max(hurt, x); },
     // Measures real frame times and adjusts resolution and shadows to hold a smooth rate.
     watch(ms) {
+      if (mode !== 'auto') return;
       if (ms > 24) { slow++; quick = 0; } else if (ms < 17.5) { quick++; slow = Math.max(0, slow - 1); }
       if (slow > 40 && scale > 0.5) { scale = Math.max(0.5, scale * 0.82); slow = 0; resize(); if (scale < 0.7 && sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; } }
       if (quick > 900 && scale < 1) { scale = Math.min(1, scale * 1.12); quick = 0; resize(); }
@@ -98,11 +111,11 @@ export function createStage(canvas, sunDir, calm) {
       sun.target.position.copy(p); sun.position.copy(p).addScaledVector(sunDir, 130);
 
       const u = finish.uniforms;
-      blur = damp(blur, calm ? 0 : speed, 5, dt); hurt = damp(hurt, 0, 3, dt);
+      blur = damp(blur, calm || !preset.blur ? 0 : speed, 5, dt); hurt = damp(hurt, 0, 3, dt);
       u.speed.value = blur; u.hurt.value = hurt; u.time.value = time % 10;
       p.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
       const ahead = camera.getWorldDirection(fwd).dot(sunDir);
-      u.sunAt.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, Math.max(0, (ahead - 0.45) / 0.55));
+      u.sunAt.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, Math.max(0, (ahead - 0.45) / 0.55) * (preset.shafts ? 1 : 0));
       renderer.info.reset(); composer.render(dt);
     },
   };

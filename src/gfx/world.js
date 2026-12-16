@@ -67,11 +67,12 @@ export function buildWorld(track, scene) {
   verge.receiveShadow = true;
   world.add(verge, farDesert(track, ground));
 
-  addProps(world, track, tex);
+  const grass = [];
+  addProps(world, track, tex, grass);
   addRails(world, track);
   addGantry(world, track);
   addWires(world, track);
-  return { world, road: surface };
+  return { world, road: surface, setGrass: (f) => { for (const m of grass) m.count = Math.round(m.userData.full * f); } };
 }
 
 function farDesert(track, material) {
@@ -134,9 +135,11 @@ function scatter(world, track, list, geometry, material, { shadow = true, chunks
   const groups = Array.from({ length: chunks }, () => []);
   for (const o of list) groups[Math.min(chunks - 1, Math.floor((o.s / track.length) * chunks))].push(o);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), p = {}, at0 = {};
+  const made = [];
   for (const g of groups) {
     if (!g.length) continue;
     const mesh = new THREE.InstancedMesh(geometry, material, g.length);
+    mesh.userData.full = g.length; made.push(mesh);
     g.forEach((o, i) => {
       track.place(o.s, o.d, p); track.sample(o.s, at0);
       const r = pose ? pose(o, at0) : { ry: o.turn, scale: V(o.size, o.size, o.size), y: 0 };
@@ -148,9 +151,10 @@ function scatter(world, track, list, geometry, material, { shadow = true, chunks
     mesh.computeBoundingSphere();
     world.add(mesh);
   }
+  return made;
 }
 
-function addProps(world, track, tex) {
+function addProps(world, track, tex, grassOut) {
   const of = (type) => track.props.list.filter((o) => o.type === type);
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, envMapIntensity: 0.7, ...o });
 
@@ -168,7 +172,7 @@ function addProps(world, track, tex) {
   const up = blade.attributes.normal; for (let i = 0; i < up.count; i++) up.setXYZ(i, 0, 1, 0); // light grass like the ground it grows from
   const grass = std({ map: grassTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
   grass.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
-  scatter(world, track, of('grass'), blade, grass, { shadow: false, chunks: 28 });
+  grassOut.push(...scatter(world, track, of('grass'), blade, grass, { shadow: false, chunks: 28 }));
 
   // Signs face riders coming toward them.
   const facing = (o, t) => ({ ry: -t.th, scale: V(1, 1, 1) });

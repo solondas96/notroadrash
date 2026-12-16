@@ -11,8 +11,21 @@ const suffix = (n) => (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 1
 const arc = (r, a0, a1) => { const p = (a) => `${100 + Math.cos(a) * r} ${100 + Math.sin(a) * r}`; return `M${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; };
 const A0 = Math.PI * 0.8, A1 = Math.PI * 2.06;
 
+const LABEL = { auto: 'Auto', high: 'High', medium: 'Medium', low: 'Low' };
+// Quality buttons for the title and pause screens.
+function qualityRow(pick) {
+  const row = $('<div class="quality"><span>Quality</span><div class="seg"></div></div>');
+  for (const level of CONFIG.quality.levels) {
+    const b = $(`<button data-q="${level}">${LABEL[level]}</button>`);
+    b.onclick = () => pick(level);
+    row.querySelector('.seg').append(b);
+  }
+  return row;
+}
+
 export function createHud(track, racers, actions) {
   const ui = document.getElementById('ui');
+  const markQuality = (level) => { for (const b of ui.querySelectorAll('[data-q]')) b.classList.toggle('on', b.dataset.q === level); };
   // The map is the circuit itself, seen from above.
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let i = 0; i < track.n; i++) { x0 = Math.min(x0, track.x[i]); x1 = Math.max(x1, track.x[i]); z0 = Math.min(z0, track.z[i]); z1 = Math.max(z1, track.z[i]); }
@@ -41,6 +54,9 @@ export function createHud(track, racers, actions) {
   const touch = $(`<div class="touch" hidden>${[['left', '◀', 'left:12px;bottom:24px;width:78px;height:78px;font-size:26px'], ['right', '▶', 'left:98px;bottom:24px;width:78px;height:78px;font-size:26px'], ['brake', 'Brake', 'right:14px;bottom:24px;width:78px;height:78px'], ['boost', 'Boost', 'right:100px;bottom:24px;width:76px;height:76px'], ['punchLeft', 'Punch ◀', 'right:96px;bottom:110px'], ['punchRight', 'Punch ▶', 'right:16px;bottom:110px'], ['kick', 'Kick', 'right:56px;bottom:184px'], ['pause', 'II', 'left:50%;top:64px;width:46px;height:46px;margin-left:-23px']].map(([k, t, s]) => `<button data-k="${k}" style="${s}">${t}</button>`).join('')}</div>`);
   ui.replaceChildren(flash, hud, shout, touch, title, paused, results);
   title.querySelector('button').onclick = actions.start; paused.querySelector('button').onclick = actions.resume;
+  const pick = (level) => { markQuality(level); actions.quality(level); };
+  for (const screen of [title, paused]) screen.querySelector('.go-btn').before(qualityRow(pick));
+  markQuality(actions.level);
 
   if (matchMedia('(pointer: coarse)').matches) ui.classList.add('has-touch');
   for (const b of touch.querySelectorAll('button')) {

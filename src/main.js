@@ -17,6 +17,7 @@ import { createCarModel } from './gfx/carModel.js';
 import { createCameraRig } from './gfx/camera.js';
 import { createEffects } from './gfx/particles.js';
 import { createHud } from './ui/hud.js';
+import { createPerf } from './ui/perf.js';
 
 // Ties it together: builds the world, steps the physics, draws the result.
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,7 +31,7 @@ await Promise.race([Promise.all(['700', '800'].map((w) => document.fonts.load(`i
 const heading = track.sample(60).th - 0.42, high = 0.2;
 const sunDir = new THREE.Vector3(Math.sin(heading) * Math.cos(high), Math.sin(high), -Math.cos(heading) * Math.cos(high));
 const stage = createStage(canvas, sunDir, calm);
-buildWorld(track, stage.scene);
+const world = buildWorld(track, stage.scene);
 const fx = createEffects(stage.scene), rig = createCameraRig(stage.camera, calm);
 
 const race = createRace(), player = createRacer(CONFIG.player), rivals = createRivals(), racers = [player, ...rivals];
@@ -38,7 +39,18 @@ const cars = createTraffic(track), fresh = cars.map((c) => ({ ...c }));
 const models = new Map();
 for (const r of racers) { const m = createBikeModel(r.info); models.set(r, m); stage.scene.add(m.root); }
 for (const c of cars) { const m = createCarModel(c); models.set(c, m); stage.scene.add(m.root); }
-const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch });
+const QUALITY_KEY = 'throttle-riot.quality';
+function savedQuality() {
+  try { const v = localStorage.getItem(QUALITY_KEY); return CONFIG.quality.levels.includes(v) ? v : 'auto'; } catch { return 'auto'; }
+}
+function setQuality(level) {
+  try { localStorage.setItem(QUALITY_KEY, level); } catch { /* storage blocked: the choice lasts for this visit */ }
+  world.setGrass(stage.setQuality(level).grass);
+}
+const level = savedQuality();
+const hud = createHud(track, racers, { start: () => begin(), resume: () => setPhase('race'), touch: input.touch, quality: setQuality, level });
+setQuality(level);
+const perf = createPerf(document.getElementById('ui'));
 
 let slowmo = 0, clock = 0, finalLap = false, lastBeep = 0, wasBoosting = false;
 
@@ -176,6 +188,7 @@ function trail(r, dt) {
 function frame(real) {
   input.poll();
   if (input.hit('mute')) sound.toggleMute();
+  if (input.hit('overlay')) perf.toggle();
   if (input.hit('camera')) rig.next();
   if (input.hit('confirm') && (race.phase === 'title' || (race.phase === 'results' && race.over > 4))) begin();
   else if (input.hit('pause') && (race.phase === 'race' || race.phase === 'paused')) setPhase(race.phase === 'race' ? 'paused' : 'race');
@@ -247,6 +260,7 @@ function loop(now) {
   const ms = now - last; last = now;
   if (ms > 0 && ms < 200 && race.phase !== 'paused') stage.watch(ms);
   frame(clamp(ms / 1000, 0.001, 0.05));
+  perf.frame(ms, stage);
   requestAnimationFrame(loop);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && race.phase === 'race' && !race.over) setPhase('paused'); last = performance.now(); });
