@@ -40,10 +40,9 @@ test('a lap braking for bends finishes without a crash', () => {
   assert.ok(r.distance >= track.length, `did not finish, reached ${r.distance.toFixed(0)} m`);
 });
 
-// Known problem: holding full throttle with only a light steering correction crashes at a crest
-// near 3.6 km (about 290 km/h, landing well off the line). Remove `todo` once the physics or the
-// crest is tuned.
-test('a lap at full throttle finishes', { todo: 'crashes at a crest near 3.6 km at about 290 km/h' }, () => {
+// Holding full throttle with a light steering correction. This used to crash at a crest on a bend
+// near 3.6 km; crests now sit on straight stretches (see track.test.js).
+test('a lap at full throttle finishes', () => {
   const track = buildTrack();
   const p = createRacer(INFO);
   placeRacer(p, track, 0, 0, 20);
