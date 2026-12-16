@@ -28,6 +28,17 @@ function calmSpot(k, ds, n, at, ok = () => true) {
   throw new Error('no straight stretch for a crest');
 }
 
+// The next bend at least `curvature` sharp, within `ahead` metres of s. { dist, right } or null.
+// right: the bend turns to the right (the road heading rises as s rises, which is a right turn).
+export function nextBend(track, s, ahead, curvature) {
+  const steps = Math.ceil(ahead / track.ds);
+  for (let i = 0; i <= steps; i++) {
+    const k = track.k[Math.floor(wrap(s + i * track.ds, track.length) / track.ds) % track.n];
+    if (Math.abs(k) >= curvature) return { dist: i * track.ds, right: k > 0 };
+  }
+  return null;
+}
+
 export function buildTrack() {
   const rng = seededRandom(cfg.seed);
 

@@ -54,7 +54,7 @@ export const CONFIG = {
       { name: 'Juno Kade',   bike: '#e0409c', accent: '#ffffff', suit: '#2c2430', helmet: '#ffd0ea', aggression: 0.85, pace: 0.965, corner: 0.9,  line: -1,   weave: 1.7, rate: 0.6 },
     ],
   },
-  player: { name: 'You', bike: '#08b3a4', accent: '#ffcf3f', suit: '#1d2027', helmet: '#ffcf3f' },
+  player: { name: 'You', bike: '#08b3a4', accent: '#ffcf3f', suit: '#1d2027', helmet: '#ffcf3f', corner: 0.9 },
 
   combat: {
     health: 100, wobble: 0.55, rivalRate: 1.1, kickChance: 0.3,
@@ -95,6 +95,9 @@ export const CONFIG = {
     normal: { pace: 1, aggression: 1, traffic: 1 },
     hard: { pace: 1.08, aggression: 1.4, traffic: 1.2 },
   },
+
+  // Bend warning on the HUD: looks this far ahead for bends at least this sharp (1/m).
+  bendWarning: { ahead: 220, curvature: 0.0025 },
 
   // F3 performance readout: frame times are averaged and the worst taken over this many seconds.
   perf: { windowSeconds: 2 },

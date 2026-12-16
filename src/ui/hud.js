@@ -4,6 +4,7 @@ import './style.css';
 import { CONFIG } from '../config.js';
 import { formatTime } from '../race.js';
 import { clamp, loopGap } from '../util.js';
+import { bendWarning } from '../sim/rivals.js';
 
 // Everything drawn over the 3D view: dials, map, messages and menus. Plain HTML and SVG.
 const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -49,7 +50,8 @@ export function createHud(track, racers, actions) {
       <path class="rpm" d="${arc(86, A0, A1)}" fill="none" stroke="#fff6e8" stroke-width="13" pathLength="100" stroke-dasharray="0 100"/>
       ${Array.from({ length: 13 }, (_, i) => { const a = A0 + ((A1 - A0) * i) / 12; return `<line x1="${100 + Math.cos(a) * 70}" y1="${100 + Math.sin(a) * 70}" x2="${100 + Math.cos(a) * (i % 2 ? 74 : 77)}" y2="${100 + Math.sin(a) * (i % 2 ? 74 : 77)}" stroke="#fff6e8" stroke-width="${i % 2 ? 1.4 : 2.6}"/>`; }).join('')}
       <text class="kmh" x="98" y="118" font-size="66" font-weight="800">0</text><text x="98" y="138" font-size="17">km/h</text><text class="gear" x="168" y="160" font-size="40" font-weight="800">1</text></svg></div>
-    <div class="feed"></div></div>`);
+    <div class="feed"></div>
+    <div class="bend" hidden><svg class="arrow" viewBox="0 0 80 80" aria-hidden="true"><path d="M6 30 H50 V14 L76 40 L50 66 V50 H6Z"/></svg><svg class="warn" viewBox="0 0 80 80" aria-hidden="true"><path d="M40 6 L77 72 L3 72Z"/><rect x="36.5" y="28" width="7" height="24" fill="#120c14"/><circle cx="40" cy="62" r="4.2" fill="#120c14"/></svg><span></span></div></div>`);
   const shout = $('<div class="shout"></div>'), flash = $('<div class="flash"></div>');
   const title = $(`<div class="screen"><h1>Throttle<br>Riot</h1><p>Two laps of open desert, seven rivals, and no rule against kicking them off their bikes.</p>
     <div class="keys">${[['W', 'Throttle'], ['S', 'Brake'], ['A', 'Lean left'], ['D', 'Lean right'], ['Space', 'Boost'], ['J', 'Punch left'], ['K', 'Punch right'], ['L', 'Kick'], ['C', 'Camera'], ['M', 'Mute'], ['P', 'Pause']].map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
@@ -71,7 +73,7 @@ export function createHud(track, racers, actions) {
     b.addEventListener('pointerdown', set(true)); for (const e of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(e, set(false));
   }
 
-  const q = (s) => hud.querySelector(s), el = { pos: q('.pos span'), sup: q('.pos sup'), lap: q('.lap').children, boost: q('.boost'), hp: q('.hp'), foe: q('.foe'), foeName: q('.foe label'), rpm: q('.rpm'), kmh: q('.kmh'), gear: q('.gear'), feed: q('.feed'), dots: [...hud.querySelectorAll('circle')].reverse() };
+  const q = (s) => hud.querySelector(s), el = { pos: q('.pos span'), sup: q('.pos sup'), lap: q('.lap').children, boost: q('.boost'), hp: q('.hp'), foe: q('.foe'), foeName: q('.foe label'), rpm: q('.rpm'), kmh: q('.kmh'), gear: q('.gear'), feed: q('.feed'), bend: q('.bend'), bendText: q('.bend span'), dots: [...hud.querySelectorAll('circle')].reverse() };
   const text = (n, v) => { if (n.textContent !== String(v)) n.textContent = v; };
   const here = {};
   return {
@@ -94,6 +96,10 @@ export function createHud(track, racers, actions) {
         const g = Math.abs(loopGap(player.s, r.s, track.length)); if (i && g < near && r.state === 'riding') { near = g; foe = r; }
       });
       el.foe.style.opacity = foe ? 1 : 0;
+      // Bend warning: the next sharp bend, and whether this rider is too fast for the bends in view.
+      const bw = bendWarning(player, track, CONFIG.bendWarning.ahead, CONFIG.bendWarning.curvature);
+      el.bend.hidden = !bw;
+      if (bw) { el.bend.classList.toggle('fast', bw.fast); el.bend.classList.toggle('left', !bw.right); text(el.bendText, `${Math.round(bw.dist)} m`); }
       if (foe) { text(el.foeName, foe.name); el.foe.style.setProperty('--v', foe.health / CONFIG.combat.health); el.foe.style.setProperty('--c', foe.bike === '#18181b' ? foe.accent : foe.bike); }
     },
     shout(t, animate = true) { shout.className = 'shout'; text(shout, t); if (animate) { void shout.offsetWidth; shout.classList.add('go'); } },

@@ -2,6 +2,7 @@ import { CONFIG } from '../config.js';
 import { clamp, loopGap, wrap } from '../util.js';
 import { createRacer, stepBike } from './bike.js';
 import { reachSide, startAttack } from './combat.js';
+import { nextBend } from './track.js';
 import { rand } from './random.js';
 
 // Rival riders. They ride the same physics as the player and only choose the controls:
@@ -18,7 +19,7 @@ const BERTH = 1.6; // metres a rider keeps from a car: riders drift about 1.2 m 
 const STEER_SPAN = 2.2; // metres of line error for full steering lock
 
 // The fastest the rival can go now and still slow down in time for every bend in view.
-function safeSpeed(r, track) {
+export function safeSpeed(r, track) {
   let best = 200;
   for (let ahead = 0; ahead < 40 + r.v * r.v / 18; ahead += 14) {
     const k = Math.abs(kAt(track, r.s + ahead));
@@ -94,6 +95,14 @@ export function stepRival(r, track, player, racers, cars, dt) {
     const side = reachSide(r, racers, kind, track.length);
     if (side) startAttack(r, kind, side);
   }
+}
+
+// The HUD's bend warning: the next bend, and whether this rider is faster than the rival rules allow.
+// Uses the same safe speed as the rivals (safeSpeed).
+export function bendWarning(r, track, ahead, curvature) {
+  const bend = nextBend(track, r.s, ahead, curvature);
+  if (!bend) return null;
+  return { ...bend, fast: r.v > safeSpeed(r, track) };
 }
 
 export const racePosition = (player, rivals) => 1 + rivals.filter((r) =>

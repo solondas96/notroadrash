@@ -1,8 +1,9 @@
 // The track's crests must never sit on a bend.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTrack } from '../src/sim/track.js';
-import { loopGap } from '../src/util.js';
+import { buildTrack, nextBend } from '../src/sim/track.js';
+import { bendWarning } from '../src/sim/rivals.js';
+import { loopGap, wrap } from '../src/util.js';
 
 const CALM = 0.002, BEFORE = 60, AFTER = 200;
 
@@ -38,4 +39,26 @@ test('crests are at least 450 m apart around the lap, 400 m past the start line 
     const gap = Math.abs(loopGap(track.crests[i].at, track.crests[j].at, track.length));
     assert.ok(gap >= 450, `crests ${track.crests[i].at.toFixed(0)} m and ${track.crests[j].at.toFixed(0)} m are only ${gap.toFixed(0)} m apart`);
   }
+});
+
+test('nextBend finds the next sharp bend ahead, with its direction', () => {
+  const track = buildTrack();
+  const bend = nextBend(track, 0, 5000, 0.0025);
+  assert.ok(bend, 'no sharp bend on the lap');
+  assert.ok(bend.dist >= 0 && bend.dist <= 5000);
+  const k = track.sample(bend.dist, {}).k;
+  assert.ok(Math.abs(k) >= 0.0025 - 1e-6, `curvature ${k} at the bend`);
+  assert.equal(bend.right, k > 0, 'direction matches the curvature sign');
+  assert.equal(nextBend(track, 0, 0, 0.0025), null, 'nothing within 0 m');
+});
+
+test('the bend warning is raised only when the rider is faster than the rival rules allow', () => {
+  const track = buildTrack();
+  const bend = nextBend(track, 0, 5000, 0.0025);
+  const s = wrap(bend.dist - 150, track.length); // 150 m before the bend
+  const rider = { s, v: 5, corner: 0.9 };
+  assert.equal(bendWarning(rider, track, 220, 0.0025).fast, false, 'slow enough at 5 m/s');
+  const corner = Math.sqrt((31 * 0.84 * 0.9) / Math.abs(track.sample(bend.dist, {}).k)); // the rival rules' corner speed
+  rider.v = corner * 1.3;
+  assert.equal(bendWarning(rider, track, 220, 0.0025).fast, true, `too fast at ${rider.v.toFixed(0)} m/s`);
 });

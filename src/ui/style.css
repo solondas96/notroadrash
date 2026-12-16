@@ -26,6 +26,15 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .bar.boost.full i { box-shadow: 0 0 18px rgba(90, 190, 255, .7); }
 .foe { position: absolute; left: 50%; top: clamp(14px, 2.4vmin, 28px); width: clamp(150px, 30vmin, 260px); transform: translateX(-50%); transition: opacity .25s; }
 .foe label { justify-content: center; }
+.bend { position: absolute; left: 50%; top: clamp(92px, 15vmin, 140px); transform: translateX(-50%); display: grid; justify-items: center; width: clamp(44px, 8vmin, 70px); color: #7fe0ff; }
+.bend[hidden] { display: none; }
+.bend svg { grid-area: 1 / 1; width: 100%; height: auto; fill: currentColor; }
+.bend.left .arrow { transform: scaleX(-1); }
+.bend .warn { display: none; color: #ff5a2b; }
+.bend.fast .arrow { display: none; }
+.bend.fast .warn { display: block; }
+.bend span { grid-area: 2 / 1; font-size: clamp(14px, 2.2vmin, 20px); font-weight: 800; }
+.bend.fast { color: #ff5a2b; }
 .feed { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; }
 .feed div { font-size: clamp(20px, 3.8vmin, 36px); white-space: nowrap; animation: pop 1.5s both; }
 .feed small { color: #7fd0ff; font-size: .72em; margin-left: .5em; }
