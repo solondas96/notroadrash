@@ -1,219 +1,86 @@
-// All tuning numbers live here. Change a value, reload the page, and see the effect.
-
+// All tuning numbers live here, in real units: metres, seconds, radians.
 export const CONFIG = {
-  // Internal resolution. The canvas is scaled up to fit the window.
-  screen: {
-    width: 640,
-    height: 360,
-    overscan: 8,         // pixels drawn past each edge, so screen shake never shows an empty strip
+  track: {
+    seed: 11,
+    radius: 760,          // average size of the circuit
+    step: 4,              // metres between track samples
+    halfWidth: 7.6,       // half the road width
+    maxBank: 0.09,        // steepest camber in bends (rise per metre)
   },
 
-  loop: {
-    step: 1 / 60,       // fixed update step, seconds (60 Hz)
-    maxFrameTime: 0.25, // cap on one frame's elapsed time, so a stalled tab can't cause a huge catch-up
+  bike: {
+    gravity: 11.5,        // a touch heavier than real, so jumps land sooner
+    power: 372,           // engine power per kg. Sets acceleration at speed
+    launch: 11.5,         // hardest acceleration the rear tyre can take, m/s^2
+    drag: 0.00066,        // air drag (grows with speed squared). Power vs drag sets top speed (~295 km/h)
+    coast: 1.6,           // engine braking
+    brake: 15,            // full braking, m/s^2
+    grip: 31,             // most sideways force the tyres hold on tarmac, m/s^2
+    gripDirt: 15,
+    leanGravity: 21.5,    // links lean angle to turning force: force = leanGravity * tan(lean)
+    maxLean: 0.98,        // 56 degrees
+    leanSpring: 120,       // how quickly the bike rolls into a lean
+    leanDamping: 18,
+    lateralSpeed: 9.5,   // how fast full steering moves you across the road, m/s
+    steerGain: 3.6,       // how hard the bike turns toward where you point it
+    roadFollow: 0.8,     // how much of a bend the bike takes by itself. The rest is up to you
+    dirtDrag: 0.16,       // speed lost per second off the road
+    maxOffset: 22,        // furthest from the road centre
+    gears: [0, 27, 41, 54, 66, 77, 92],  // speed at the rev limit in each gear, m/s
+    halfWidth: 0.38, halfLength: 1.05,
   },
 
-  road: {
-    seed: 1977,          // track layout seed. Change it for a different track.
-    segmentLength: 200,  // world units per segment
-    segmentCount: 1500,  // segments in the track loop
-    halfWidth: 2000,     // half the road width, world units
-    rumbleWidth: 0.14,   // rumble strip width, as a fraction of the road half width
-    laneWidth: 0.025,    // centre line width, as a fraction of the road half width
-    minSectionLength: 40,  // segments per track section (min)
-    maxSectionLength: 110, // segments per track section (max)
-    maxCurve: 0.8,       // strongest bend per segment. Bigger = sharper curves.
-    maxHillHeight: 420,  // tallest hill, world units
+  boost: {
+    power: 2.1,           // engine multiplier
+    use: 0.3, idle: 0.012,
+    hit: 0.16, takedown: 0.45, nearMiss: 0.14, air: 0.12, draft: 0.09, // how you earn it
   },
 
-  camera: {
-    height: 1000,        // camera height above the road, world units
-    fieldOfView: 100,    // degrees. Everything about projection follows from this.
-    drawDistance: 300,   // segments drawn ahead of the camera
-    // Projection factor (how big things look at a given distance), derived from fieldOfView.
-    get depth() {
-      return 1 / Math.tan(((this.fieldOfView / 2) * Math.PI) / 180);
-    },
-  },
-
-  player: {
-    maxSpeed: 9000,        // world units per second
-    accel: 2600,           // units/s per second while throttle is held, at low speed
-    accelFalloff: 0.55,    // acceleration shrinks by this fraction as you near top speed
-    brake: 7000,           // units/s per second while brake is held
-    coast: 900,            // slowdown with no input
-    steer: 1.6,            // sideways speed at full steering authority, in road half-widths per second
-    steerFullAt: 0.35,     // fraction of max speed where steering reaches full strength
-    centrifugal: 5,        // how hard curves push you outward (scales with speed squared)
-    offRoadMaxFraction: 0.4, // top speed off the road, as a fraction of maxSpeed
-    offRoadDecel: 9000,    // how fast you slow down to the off-road cap
-    maxX: 2.4,             // furthest you can get from the road centre, in road half-widths
-    leanRate: 6,           // how fast the bike leans into a turn (per second)
-    maxLean: 0.38,         // biggest lean angle, radians
-    shake: 3,              // camera shake off-road at full speed, pixels
-    bikeBottom: 24,        // pixels from the bottom of the screen to where the bike touches the road
-    hitHalfWidth: 0.1,     // the bike's half-width for hitting things, in road half-widths
-  },
-
-  // Speed shown on screen = world speed * this factor (so top speed reads 180).
-  speedToKmh: 180 / 9000,
-
-  controls: {
-    throttle: ['KeyW', 'ArrowUp'],
-    brake: ['KeyS', 'ArrowDown'],
-    left: ['KeyA', 'ArrowLeft'],
-    right: ['KeyD', 'ArrowRight'],
-    pause: ['KeyP', 'Escape'],
-    confirm: ['Enter'],
-    mute: ['KeyM'],
-    punchLeft: ['KeyJ'],
-    punchRight: ['KeyK'],
-    kick: ['KeyL'],
-  },
-
-  // A racer that crashes lies on the ground for this long, then respawns.
   crash: {
-    seconds: 2,            // time on the ground before respawning
-    respawnSpeed: 0.25,    // respawn at this fraction of max speed
-    invulnSeconds: 1.5,    // blinking, untouchable time after respawning
-    shake: 4,              // screen shake at impact, pixels
-    shakeSeconds: 0.35,    // how long the impact shake lasts
+    seconds: 2.7, respawnSpeed: 24, invulnSeconds: 2,
+    sceneSpeed: 13,       // hitting something solid faster than this is a crash
+    railSpeed: 13,        // sideways speed into a guardrail that throws you off
   },
 
-  scenery: {
-    seed: 4096,            // its own seed, so the road layout doesn't change when this does
-    clearSegments: 40,     // no scenery in the first segments, so the start stays clear
-    density: 0.1,          // chance per segment of a roadside object (scaled by the density patches)
-    sharpBend: 0.5,        // curves stronger than this count as sharp
-    warnLead: 12,          // segments before a sharp bend where its warning sign stands
-    reachChance: 0.5,      // chance an object sits within reach (|x| 1.25 to 2.2) instead of further out
-    crashSpeed: 3000,      // hitting something faster than this (world units/s) is a crash
-    bumpSpeed: 0.12,       // after a slow bump, speed drops to this fraction of max
-    types: {
-      cactus: { weight: 3, worldHeight: 240, halfWidth: 0.14, length: 110, solid: true },
-      rock:   { weight: 2, worldHeight: 90,  halfWidth: 0.18, length: 120, solid: true },
-      sign:   { weight: 1, worldHeight: 200, halfWidth: 0.1,  length: 60,  solid: true },
-      bush:   { weight: 2, worldHeight: 70,  halfWidth: 0,    length: 0,   solid: false },
-    },
-  },
-
-  // AI rivals. Each one uses the same bike physics as the player, with its own personality.
   rivals: {
-    gridStart: -400,       // the first rival starts this far behind the line (negative = behind), world units
-    spacing: 240,          // distance between rivals at the start
-    respawnGap: 400,       // a crashed rival respawns this far behind the rearmost racer
-    rubberRange: 1500,     // distance gap at which the rubber band is at full strength
-    rubberStrength: 0.08,  // speed change at full strength (rivals far behind speed up, far ahead slow)
-    lookahead: 12,         // segments ahead a rival checks for corners
-    brakeMargin: 300,      // a rival brakes when this much faster than its target speed
-    steerGain: 3,          // how sharply a rival steers back onto its line
-    avoidAhead: 6000,      // how far ahead a rival looks for cars to avoid, world units (oncoming cars close fast)
-    avoidMargin: 0.2,      // extra sideways room a rival wants around a car, half-widths
+    spacing: 7, rubberRange: 160, rubberStrength: 0.09,
     roster: [
-      { name: 'Vex', palette: { bike: '#d9482b', bikeDark: '#8f2d18', jacket: '#2b2b33', accent: '#ffffff', helmet: '#ffffff', pants: '#333a44' },
-        aggression: 0.6, topSpeed: 0.95, cornerCaution: 0.35, line: 0.3, weave: 0.25, weaveRate: 0.9 },
-      { name: 'Dagny Brask', palette: { bike: '#7b3fbf', bikeDark: '#4d2378', jacket: '#1d1b24', accent: '#e6c9ff', helmet: '#e6c9ff', pants: '#2a2238' },
-        aggression: 0.5, topSpeed: 0.92, cornerCaution: 0.5, line: -0.3, weave: 0.2, weaveRate: 0.7 },
-      { name: 'Kobo Lind', palette: { bike: '#3fa34d', bikeDark: '#22622b', jacket: '#38352d', accent: '#f0e04a', helmet: '#3a3a3a', pants: '#4a4333' },
-        aggression: 0.4, topSpeed: 0.9, cornerCaution: 0.3, line: 0.0, weave: 0.35, weaveRate: 1.2 },
-      { name: 'Mira Solt', palette: { bike: '#2f6fd6', bikeDark: '#1b3f82', jacket: '#f2f2f2', accent: '#2f6fd6', helmet: '#2f6fd6', pants: '#22262e' },
-        aggression: 0.3, topSpeed: 0.97, cornerCaution: 0.55, line: 0.4, weave: 0.15, weaveRate: 0.6 },
-      { name: 'Tamsin Rook', palette: { bike: '#202020', bikeDark: '#000000', jacket: '#7c2d2d', accent: '#ffd21f', helmet: '#ffd21f', pants: '#1a1a1a' },
-        aggression: 0.7, topSpeed: 0.89, cornerCaution: 0.25, line: -0.4, weave: 0.3, weaveRate: 1.0 },
-      { name: 'Hollis Grim', palette: { bike: '#d6b52f', bikeDark: '#8e7a18', jacket: '#4a3b2e', accent: '#2a2a2a', helmet: '#2a2a2a', pants: '#3b3026' },
-        aggression: 0.45, topSpeed: 0.91, cornerCaution: 0.45, line: 0.1, weave: 0.25, weaveRate: 0.8 },
-      { name: 'Juno Kade', palette: { bike: '#d64fa0', bikeDark: '#8a2c63', jacket: '#2c2430', accent: '#ffffff', helmet: '#ffd0ea', pants: '#2a2030' },
-        aggression: 0.8, topSpeed: 0.94, cornerCaution: 0.4, line: -0.1, weave: 0.3, weaveRate: 1.1 },
+      { name: 'Vex',         bike: '#e2401f', accent: '#ffffff', suit: '#24262c', helmet: '#f4f4f4', aggression: 0.6,  pace: 0.97,  corner: 0.9,  line: 2.5,  weave: 1.4, rate: 0.5 },
+      { name: 'Dagny Brask', bike: '#6a35c9', accent: '#e6c9ff', suit: '#1d1b24', helmet: '#d9b8ff', aggression: 0.5,  pace: 0.955, corner: 0.84, line: -2,   weave: 1.2, rate: 0.4 },
+      { name: 'Kobo Lind',   bike: '#1f9a48', accent: '#f0e04a', suit: '#38352d', helmet: '#f0e04a', aggression: 0.4,  pace: 0.945, corner: 0.88, line: 0,    weave: 2.2, rate: 0.6 },
+      { name: 'Mira Solt',   bike: '#1f62e0', accent: '#ffffff', suit: '#e9e9ec', helmet: '#1f62e0', aggression: 0.3,  pace: 0.985, corner: 0.93, line: 3,    weave: 0.9, rate: 0.35 },
+      { name: 'Tamsin Rook', bike: '#18181b', accent: '#ffc21a', suit: '#7c2424', helmet: '#ffc21a', aggression: 0.75, pace: 0.94,  corner: 0.86, line: -3,   weave: 1.8, rate: 0.5 },
+      { name: 'Hollis Grim', bike: '#e0a80f', accent: '#1c1c1c', suit: '#4a3b2e', helmet: '#2a2a2a', aggression: 0.5,  pace: 0.95,  corner: 0.85, line: 1,    weave: 1.5, rate: 0.45 },
+      { name: 'Juno Kade',   bike: '#e0409c', accent: '#ffffff', suit: '#2c2430', helmet: '#ffd0ea', aggression: 0.85, pace: 0.965, corner: 0.9,  line: -1,   weave: 1.7, rate: 0.6 },
     ],
   },
+  player: { name: 'You', bike: '#08b3a4', accent: '#ffcf3f', suit: '#1d2027', helmet: '#ffcf3f' },
 
-  // Combat. A punch or kick has a wind-up, a short active window where it can land, then a cooldown.
   combat: {
-    health: 100,           // every racer starts with this much health
-    wobbleSeconds: 0.35,   // how long a hit racer wobbles
-    rivalRate: 1.2,        // a rival in reach attacks about aggression * rivalRate times a second
-    kickChance: 0.25,      // chance a rival kicks instead of punching when it can
-    popupSeconds: 0.7,     // how long a WHAP! or THWACK! stays on screen
-    punch: {
-      damage: 18, knock: 0.25,           // health lost, and how far the target is pushed sideways
-      windup: 0.1, active: 0.08, cooldown: 0.4,  // seconds
-      length: 140, minLat: 0.1, maxLat: 0.45,    // reach: world units along the road, half-widths sideways
-    },
-    kick: {
-      damage: 30, knock: 0.45,
-      windup: 0.16, active: 0.1, cooldown: 0.7,
-      length: 180, minLat: 0.1, maxLat: 0.6,
-    },
+    health: 100, wobble: 0.55, rivalRate: 1.1, kickChance: 0.3,
+    punch: { damage: 20, push: 5,   windup: 0.1,  active: 0.1,  cooldown: 0.34, length: 2.6, reach: 2.1 },
+    kick:  { damage: 34, push: 9.5, windup: 0.16, active: 0.12, cooldown: 0.65, length: 2.8, reach: 2.4 },
   },
 
-  // Traffic. Cars in the right lane go the same way as you, oncoming cars use the left lane.
   traffic: {
-    seed: 2718,            // its own seed, separate from the road and the scenery
-    clearSegments: 40,     // no traffic in the first segments
-    density: 0.035,        // chance per segment of a car
-    sameLane: 0.5,         // sideways position of cars going your way (half-widths)
-    oncomingLane: -0.5,    // sideways position of oncoming cars
-    sameSpeed: [0.35, 0.6],     // speed range for cars going your way, as fractions of max speed
-    oncomingSpeed: [0.35, 0.55],// speed range for oncoming cars
-    crashSpeed: 3000,      // touching a car faster than this (world units/s) crashes you
-    grazeSlow: 0.5,        // speed kept after a light touch
-    grazePush: 0.15,       // sideways push after a light touch, half-widths
-    grazeCooldown: 0.5,    // seconds before the same racer can be grazed again
+    seed: 2718, count: 26, clear: 320,
+    lanes: [2.1, 5.6], speed: [21, 31],
+    colors: ['#b3261e', '#2b6cb8', '#d9d9d6', '#20242a', '#e0a526', '#4d6b57', '#7d8790'],
     types: {
-      sedan:  { weight: 3, worldHeight: 120, halfWidth: 0.12, length: 200 },
-      van:    { weight: 2, worldHeight: 160, halfWidth: 0.15, length: 260 },
-      pickup: { weight: 2, worldHeight: 130, halfWidth: 0.14, length: 230 },
+      sedan:  { weight: 4, halfWidth: 0.95, halfLength: 2.3 },
+      pickup: { weight: 2, halfWidth: 1.0,  halfLength: 2.7 },
+      van:    { weight: 2, halfWidth: 1.02, halfLength: 2.6 },
+      truck:  { weight: 1, halfWidth: 1.25, halfLength: 5.2 },
     },
-    colors: ['#c0392b', '#2e86de', '#f1c40f', '#ecf0f1', '#27ae60', '#8e44ad', '#34495e'],
   },
 
-  // Race flow.
-  race: {
-    laps: 2,               // laps to finish
-    countdown: 3,          // seconds of countdown before the start
-    messageSeconds: 1.4,   // how long a message like GO! or FINISH! stays on screen
-  },
+  race: { laps: 2, countdown: 3, messageSeconds: 1.5 },
 
-  // Sound. Everything is synthesised, nothing is loaded from files. M mutes.
-  audio: {
-    master: 0.6,           // overall volume
-    engineLow: 55,         // engine pitch at standstill, Hz
-    engineHigh: 150,       // engine pitch at top speed, Hz
-    engineVolume: 0.06,    // engine loudness
-    punch: 0.35,           // hit sound volumes
-    kick: 0.45,
-    crash: 0.6,
-    graze: 0.2,
-    beep: 0.15,
-  },
-
-  colors: {
-    skyTop: '#141537',
-    skyMid: '#5b2c55',
-    skyLow: '#ffb35c',
-    sun: '#fff1b8',
-    sunGlow: 'rgba(255, 190, 110, 0.35)',
-    mountainFar: '#6a3e62',
-    mountainNear: '#2f1f3c',
-    grassLight: '#c8a06a',
-    grassDark: '#b98f58',
-    rumbleLight: '#efe6d2',
-    rumbleDark: '#b8432d',
-    roadLight: '#66615f',
-    roadDark: '#5a5552',
-    lane: '#f2e2a8',
-    dust: '#e3c591',
-  },
-
-  // Colour schemes for riders. Rivals get their own in M4.
-  riders: {
-    player: {
-      bike: '#1fa7a0',
-      bikeDark: '#137069',
-      jacket: '#22252d',
-      accent: '#ffcf3f',
-      helmet: '#ffcf3f',
-      pants: '#2b3a55',
-    },
+  controls: {
+    throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'],
+    left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
+    boost: ['Space', 'ShiftLeft'],
+    punchLeft: ['KeyJ'], punchRight: ['KeyK'], kick: ['KeyL'],
+    pause: ['KeyP', 'Escape'], confirm: ['Enter'], mute: ['KeyM'], camera: ['KeyC'],
   },
 };

@@ -2,16 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Throttle Riot</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-    body { display: flex; align-items: center; justify-content: center; }
-    canvas { display: block; image-rendering: pixelated; }
-  </style>
+  <meta name="claude:search" content="Throttle Riot, a 3D combat motorcycle racing game played in the browser. Race seven rivals over two laps of a desert highway at sunset, leaning through bends, dodging traffic, and punching and kicking riders off their bikes. Dark cinematic look with orange light. Arcade bike racer, road fighting game." />
 </head>
 <body>
   <canvas id="game"></canvas>
+  <div id="ui"><div id="loading"><b>Throttle Riot</b><span>Building the desert</span></div></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

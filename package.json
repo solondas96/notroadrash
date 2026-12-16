@@ -9,6 +9,10 @@
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
     "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
   }
 }
