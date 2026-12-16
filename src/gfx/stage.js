@@ -108,7 +108,13 @@ export function createStage(canvas, sunDir, calm) {
   let sceneT = null;
 
   // Picture size. Drops a step when frames run slow, and climbs back when there is room.
-  let mode = 'auto', preset = CONFIG.quality.presets.high, scale = 1, slow = 0, quick = 0;
+  // Auto: judged on a one-second average. Drops at once when that average is over 17.5 ms (60 fps with a
+  // margin). Climbs back only after 10 steady seconds under 14 ms, and never within 60 s of a drop, so the
+  // picture does not bounce between two sizes. Frame times are measured, not assumed, so 120 Hz screens
+  // (about 8 ms frames) are simply under budget and are allowed to climb to full size.
+  const AUTO = { over: 17.5, under: 14, steadySeconds: 10, holdMs: 60000 };
+  let mode = 'auto', preset = CONFIG.quality.presets.high, scale = 1;
+  let winMs = 0, winFrames = 0, steady = 0, hold = 0;
   const limit = () => Math.min(window.devicePixelRatio || 1, preset.pixels);
   const resize = () => {
     const w = window.innerWidth || 1, h = window.innerHeight || 1, pr = limit() * scale;
@@ -129,7 +135,7 @@ export function createStage(canvas, sunDir, calm) {
   // Picture size, shadows, light shafts, motion blur and grass. Auto starts at High and then adapts.
   const setQuality = (level) => {
     mode = level; preset = CONFIG.quality.presets[level === 'auto' ? 'high' : level];
-    scale = 1; slow = 0; quick = 0; setShadow(preset.shadow); resize();
+    scale = 1; winMs = 0; winFrames = 0; steady = 0; hold = 0; setShadow(preset.shadow); resize();
     return preset;
   };
   setQuality(mode === 'auto' ? 'high' : mode);
@@ -143,9 +149,20 @@ export function createStage(canvas, sunDir, calm) {
     // Measures real frame times and adjusts resolution and shadows to hold a smooth rate.
     watch(ms) {
       if (mode !== 'auto') return;
-      if (ms > 24) { slow++; quick = 0; } else if (ms < 17.5) { quick++; slow = Math.max(0, slow - 1); }
-      if (slow > 40 && scale > 0.5) { scale = Math.max(0.5, scale * 0.82); slow = 0; resize(); if (scale < 0.7 && sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; } }
-      if (quick > 900 && scale < 1) { scale = Math.min(1, scale * 1.12); quick = 0; resize(); }
+      winMs += ms; winFrames++; hold -= ms;
+      if (winMs < 1000) return;
+      const avg = winMs / winFrames; winMs = 0; winFrames = 0;
+      if (avg > AUTO.over) {
+        steady = 0; hold = AUTO.holdMs;
+        if (scale > 0.5) { scale = Math.max(0.5, scale * 0.82); resize(); }
+        if (scale < 0.7) setShadow(Math.min(preset.shadow, 1024));
+      } else if (avg < AUTO.under) {
+        steady++;
+        if (steady >= AUTO.steadySeconds && hold <= 0 && scale < 1) {
+          scale = Math.min(1, scale * 1.12); steady = 0; resize();
+          if (scale >= 0.7) setShadow(preset.shadow);
+        }
+      } else steady = 0;
     },
     render(focus, speed, time, dt) {
       sky.material.uniforms.time.value = time;
