@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTrack } from '../src/sim/track.js';
+import { loopGap } from '../src/util.js';
 
 const CALM = 0.002, BEFORE = 60, AFTER = 200;
 
@@ -24,4 +25,14 @@ test('the guardrails still stand on the sharp bends', () => {
     railed++;
   }
   assert.ok(railed > 0, 'the track has no sharp bends to check');
+});
+
+test('crests are at least 450 m apart around the lap, and 400 m past the start line', () => {
+  const track = buildTrack();
+  assert.ok(track.crests.length >= 1, 'no crest fits at all');
+  for (const c of track.crests) assert.ok(c.at >= 400, `crest at ${c.at.toFixed(0)} m is within 400 m of the start line`);
+  for (let i = 0; i < track.crests.length; i++) for (let j = i + 1; j < track.crests.length; j++) {
+    const gap = Math.abs(loopGap(track.crests[i].at, track.crests[j].at, track.length));
+    assert.ok(gap >= 450, `crests ${track.crests[i].at.toFixed(0)} m and ${track.crests[j].at.toFixed(0)} m are only ${gap.toFixed(0)} m apart`);
+  }
 });

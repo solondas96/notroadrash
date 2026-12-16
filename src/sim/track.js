@@ -11,7 +11,8 @@ const TAU = Math.PI * 2;
 // A crest must not sit on a bend: the road has to stay nearly straight from 60 m before it to 200 m
 // after it. Moves the crest to the nearest stretch that does (searching both ways along the lap).
 const CALM = 0.002, BEFORE = 60, AFTER = 200;
-function calmSpot(k, ds, n, at) {
+const CREST_GAP = 450, START_CLEAR = 400;
+function calmSpot(k, ds, n, at, ok = () => true) {
   const from = -Math.round(BEFORE / ds), to = Math.round(AFTER / ds);
   const calm = (i) => {
     for (let j = from; j <= to; j++) if (Math.abs(k[((i + j) % n + n) % n]) >= CALM) return false;
@@ -19,7 +20,10 @@ function calmSpot(k, ds, n, at) {
   };
   const c = Math.round(at / ds);
   for (let r = 0; r < n; r++) {
-    for (const i of [c + r, c - r]) if (calm(((i % n) + n) % n)) return ((i % n) + n) % n * ds;
+    for (const i of [c + r, c - r]) {
+      const j = ((i % n) + n) % n;
+      if (ok(j * ds) && calm(j)) return j * ds;
+    }
   }
   throw new Error('no straight stretch for a crest');
 }
@@ -78,7 +82,17 @@ export function buildTrack() {
   // Height: long rolling hills, plus a few short crests that can launch the bike.
   const y = new Float64Array(n);
   const ph = [rng() * TAU, rng() * TAU, rng() * TAU];
-  const crests = [0.16, 0.31, 0.47, 0.63, 0.78, 0.9].map((u) => ({ at: calmSpot(k, ds, n, (u + (rng() - 0.5) * 0.05) * length), h: 4 + rng() * 2.6, w: 46 + rng() * 14 }));
+  // Crests are at least CREST_GAP apart around the lap and START_CLEAR past the start line. A crest that
+  // cannot fit under those rules is dropped, so the lap may have fewer than six.
+  const placed = [], crests = [];
+  for (const u of [0.16, 0.31, 0.47, 0.63, 0.78, 0.9]) {
+    const at0 = (u + (rng() - 0.5) * 0.05) * length, h = 4 + rng() * 2.6, w = 46 + rng() * 14;
+    const ok = (s) => s >= START_CLEAR && placed.every((p) => Math.abs(loopGap(p, s, length)) >= CREST_GAP);
+    let at;
+    try { at = calmSpot(k, ds, n, at0, ok); } catch { continue; }
+    placed.push(at); crests.push({ at, h, w });
+  }
+  crests.sort((a, b) => a.at - b.at);
   for (let i = 0; i < n; i++) {
     const s = i * ds, u = (s / length) * TAU;
     let h = 26 + 11 * Math.sin(u * 2 + ph[0]) + 6 * Math.sin(u * 5 + ph[1]) + 2.4 * Math.sin(u * 9 + ph[2]);
