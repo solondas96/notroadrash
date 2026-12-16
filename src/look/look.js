@@ -19,7 +19,10 @@ import { createBikeModel } from '../gfx/bikeModel.js';
 const BASE = import.meta.env.BASE_URL;
 const LEN = 200, START = 400; // 200 m of road, from 400 m along the lap
 const MODES = ['orbit', 'chase', 'road', 'far'];
-const tone = new URLSearchParams(location.search).get('tone') === 'aces' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+// Tone curves to compare (T cycles them). Neutral is the default: the sky JPG is already tone mapped,
+// and Neutral is almost an identity below 0.8, so the sky is not squashed a second time.
+const TONES = [['Neutral', THREE.NeutralToneMapping], ['AgX', THREE.AgXToneMapping], ['ACES', THREE.ACESFilmicToneMapping]];
+let toneIndex = Math.max(0, TONES.findIndex(([n]) => n.toLowerCase() === (new URLSearchParams(location.search).get('tone') || 'neutral')));
 
 // --- Loading bar ------------------------------------------------------------------------
 const ui = document.getElementById('ui');
@@ -40,8 +43,8 @@ const setProgress = (f) => { bar.style.width = `${Math.round(f * 100)}%`; label.
 // --- Renderer, environment and sun ------------------------------------------------------
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.toneMapping = tone;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.toneMapping = TONES[toneIndex][1];
 renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -57,7 +60,17 @@ const tex = (name, srgb) => {
   return t;
 };
 const hdrLoader = new RGBELoader(manager);
-const hdrPromise = hdrLoader.loadAsync(`${BASE}look/goegap_1k.hdr`);
+const hdrPromise = hdrLoader.loadAsync(`${BASE}look/goegap_1k.hdr`).then((h) => {
+  // Cap the sun's pixels (up to about 260000 in this HDRI) so the environment holds sky light only.
+  // The directional lamp supplies the sun. Sky pixels are below the cap and stay as they are.
+  const d = h.image.data, CAP = 4;
+  for (let o = 0; o < d.length; o += 4) {
+    const l = 0.2126 * d[o] + 0.7152 * d[o + 1] + 0.0722 * d[o + 2];
+    if (l > CAP) { const k = CAP / l; d[o] *= k; d[o + 1] *= k; d[o + 2] *= k; }
+  }
+  h.needsUpdate = true;
+  return h;
+});
 const skyTex = texLoader.load(`${BASE}look/goegap_sky_4k.jpg`);
 skyTex.mapping = THREE.EquirectangularReflectionMapping; skyTex.colorSpace = THREE.SRGBColorSpace;
 
@@ -77,8 +90,6 @@ const csm = new CSM({
   camera, parent: scene,
 });
 for (const l of csm.lights) l.color.set(0xffffff); // near-white sun lamp
-const hemi = new THREE.HemisphereLight(new THREE.Color(0.7, 0.78, 0.9), new THREE.Color(0.35, 0.3, 0.25), 0.35);
-scene.add(hemi);
 
 // --- Track: 200 metres of the real circuit -------------------------------------------------
 const track = buildTrack();
@@ -88,7 +99,7 @@ const edge = (s, side) => side * (hw + 0.2 * Math.sin(s * 0.31 + side) + 0.12 * 
 const outer = (s, side) => side * (hw + 3.8 + 0.9 * Math.sin(s * 0.2 + side)); // gravel shoulder's outer edge
 
 // A strip of quads along the track from `from` to `to` (metres across the road, `dA` and `dB` as functions of s).
-function strip({ dA, dB, tile, lift = 0, cols = 6, mat }) {
+function strip({ dA, dB, tile, lift = 0, cols = 6, mat, local = false, castShadow = false }) {
   const pos = [], uv = [], idx = [];
   const rows = LEN; // one row per metre
   for (let i = 0; i <= rows; i++) {
@@ -98,7 +109,7 @@ function strip({ dA, dB, tile, lift = 0, cols = 6, mat }) {
       const t = j / (cols - 1);
       const d = dA(s) + (dB(s) - dA(s)) * t;
       pos.push(p.x + Math.cos(p.th) * d, p.y + d * p.bank + lift, p.z + Math.sin(p.th) * d);
-      uv.push(d / tile.across, i / tile.along);
+      uv.push((local ? (d - dA(s)) : d) / tile.across, i / tile.along);
     }
   }
   for (let i = 0; i < rows; i++) for (let j = 0; j < cols - 1; j++) {
@@ -109,7 +120,7 @@ function strip({ dA, dB, tile, lift = 0, cols = 6, mat }) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, mat); m.castShadow = false; m.receiveShadow = true;
+  const m = new THREE.Mesh(g, mat); m.castShadow = castShadow; m.receiveShadow = true;
   scene.add(m);
   return m;
 }
@@ -141,17 +152,72 @@ for (const side of [-1, 1]) {
 const edgeMat = new THREE.MeshBasicMaterial({ color: 0x1b1714, transparent: true, opacity: 0.35, depthWrite: false });
 for (const side of [-1, 1]) strip({ dA: (s) => edge(s, side) - side * 0.12, dB: (s) => edge(s, side) + side * 0.08, tile: { across: 1, along: 1 }, cols: 2, mat: edgeMat, lift: 0.03 });
 
+// --- Worn lines and gravel spilling over the edge (part C) ----------------------------------
+// Painted lines are canvas decals: a dashed centre line (4 m on, 4 m off, repeating every 8 m), and
+// solid edge lines. Chips and wear are cut out of the paint, and grime is added on top.
+function lineTexture(kind) {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = kind === 'centre' ? '#e2b84d' : '#ece9df';
+  g.fillRect(0, 0, 64, kind === 'centre' ? 256 : 512);
+  g.globalCompositeOperation = 'destination-out';          // chips: the paint is gone, the road shows through
+  for (let i = 0; i < 220; i++) {
+    g.globalAlpha = 0.35 + Math.random() * 0.6;
+    g.beginPath(); g.arc(Math.random() * 64, Math.random() * 512, 0.6 + Math.random() * 2.6, 0, Math.PI * 2); g.fill();
+  }
+  g.globalCompositeOperation = 'source-atop';              // grime on the paint that is left
+  g.globalAlpha = 1;
+  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(48,42,34,${0.12 + Math.random() * 0.3})`; g.fillRect(Math.random() * 64, Math.random() * 512, 1 + Math.random() * 2, 1 + Math.random() * 3); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+const paint = (kind) => {
+  const m = new THREE.MeshStandardMaterial({ map: lineTexture(kind), transparent: true, depthWrite: false, roughness: 0.55, metalness: 0,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  csm.setupMaterial(m); return m;
+};
+const centreMat = paint('centre'), edgePaint = paint('edge');
+strip({ dA: () => -0.11, dB: () => 0.11, tile: { across: 0.22, along: 8 }, cols: 3, mat: centreMat, lift: 0.03, local: true });
+for (const side of [-1, 1]) strip({ dA: (s) => edge(s, side) - side * 0.42, dB: (s) => edge(s, side) - side * 0.22, tile: { across: 0.2, along: 8 }, cols: 3, mat: edgePaint, lift: 0.03, local: true });
+
+// Gravel spilling over the tarmac edge: small stones on both sides, some lying on the tarmac.
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9a8c78, roughness: 0.95, metalness: 0, flatShading: true });
+csm.setupMaterial(stoneMat);
+const STONES = 2400;
+const stones = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.07, 0), stoneMat, STONES);
+{
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v3 = new THREE.Vector3(), sc = new THREE.Vector3();
+  let n = 0;
+  for (let s = START; s < START + LEN && n < STONES; s += 0.5) {
+    const p = sample(s);
+    for (const side of [-1, 1]) for (let k = 0; k < 2 && n < STONES; k++) {
+      const d = edge(s, side) + side * (Math.random() * 0.55 - 0.3); // up to 0.3 m over the edge
+      v3.set(p.x + Math.cos(p.th) * d, p.y + d * p.bank + 0.03, p.z + Math.sin(p.th) * d);
+      e.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); q.setFromEuler(e);
+      sc.setScalar(0.5 + Math.random() * 1.2); m4.compose(v3, q, sc); stones.setMatrixAt(n++, m4);
+    }
+  }
+  stones.count = n; stones.instanceMatrix.needsUpdate = true; stones.receiveShadow = true;
+  scene.add(stones);
+}
+
 // --- Parked bike (the game's model for now; see ASSETS.md for what is not yet done) ------
 const rider = createRacer(CONFIG.player);
 placeRacer(rider, track, START + LEN / 2, 0, 0);
 const bike = createBikeModel(CONFIG.player);
 scene.add(bike.root);
 bike.lod(0); // full detail: hides the far model and the shadow box
+bike.root.traverse((o) => { // CSM must set up every lit material, or only the ground gets the cascades
+  if (!o.isMesh) return;
+  o.castShadow = o.castShadow || o.visible;
+  for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !m.userData.csm) { csm.setupMaterial(m); m.userData.csm = true; }
+});
 bike.update(rider, track, 0.016);
 bike.root.updateMatrixWorld(true);
 
 // --- Post: MSAA scene pass, AO at half size, light bloom, depth of field (orbit only), tone curve
-const sceneT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const sceneT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 });
 class ScenePass extends Pass { // draws the scene with MSAA into sceneT, then copies it into the chain
   constructor() { super(); this.copy = new FullScreenQuad(new THREE.ShaderMaterial({
     uniforms: { tDiffuse: { value: sceneT.texture } }, depthTest: false, depthWrite: false,
@@ -217,7 +283,7 @@ function resize() {
 window.addEventListener('resize', resize);
 window.addEventListener('keydown', (e) => {
   if (e.key >= '1' && e.key <= '4') mode = Number(e.key) - 1;
-  if (e.key === 't' || e.key === 'T') { renderer.toneMapping = renderer.toneMapping === THREE.AgXToneMapping ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping; }
+  if (e.key === 't' || e.key === 'T') { toneIndex = (toneIndex + 1) % TONES.length; renderer.toneMapping = TONES[toneIndex][1]; }
 });
 const hud = document.createElement('div'); hud.id = 'look-hud'; document.body.append(hud);
 function tick(now) {
@@ -226,7 +292,7 @@ function tick(now) {
   frame(dt);
   if (now - shown > 500) {
     shown = now; const ms = recent.reduce((a, b) => a + b, 0) / recent.length;
-    hud.textContent = `${MODES[mode]}  (1 orbit · 2 chase · 3 road · 4 distant · T tone: ${renderer.toneMapping === THREE.AgXToneMapping ? 'AgX' : 'ACES'})\n${ms.toFixed(1)} ms/frame · ${(1000 / ms).toFixed(0)} fps`;
+    hud.textContent = `${MODES[mode]}  (1 orbit · 2 chase · 3 road · 4 distant · T tone: ${TONES[toneIndex][0]})\n${ms.toFixed(1)} ms/frame · ${(1000 / ms).toFixed(0)} fps`;
   }
   requestAnimationFrame(tick);
 }
@@ -236,7 +302,7 @@ const hdr = await hdrPromise;
 hdr.mapping = THREE.EquirectangularReflectionMapping;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromEquirectangular(hdr).texture;
-scene.environmentIntensity = 1;
+scene.environmentIntensity = 0.55;
 scene.background = skyTex;
 pmrem.dispose();
 resize();
