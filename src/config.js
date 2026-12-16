@@ -91,9 +91,9 @@ export const CONFIG = {
   // Difficulty: multipliers on the rivals' pace and aggression, and on the number of cars on the road.
   difficulty: {
     levels: ['easy', 'normal', 'hard'],
-    easy: { pace: 0.92, aggression: 0.6, traffic: 0.6 },
-    normal: { pace: 1, aggression: 1, traffic: 1 },
-    hard: { pace: 1.08, aggression: 1.4, traffic: 1.2 },
+    easy: { pace: 0.62, corner: 0.48, aggression: 0.6, traffic: 0.7 },
+    normal: { pace: 0.82, corner: 0.7, aggression: 1, traffic: 1 },
+    hard: { pace: 1.04, corner: 1.02, aggression: 1.4, traffic: 1.2 },
   },
 
   // Bend warning on the HUD: looks this far ahead for bends at least this sharp (1/m).

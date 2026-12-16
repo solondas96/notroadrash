@@ -15,7 +15,9 @@ const kAt = (track, s) => track.k[Math.floor(wrap(s, track.length) / track.ds) %
 
 // Share of the tyres' grip a rider trusts in a bend. Lower means more margin, so less running wide.
 const CORNER_GRIP = 0.84;
-const BERTH = 1.6; // metres a rider keeps from a car: riders drift about 1.2 m from their line
+const BERTH = 1.0; // metres of clear air a rider wants beside a car
+const HOLD = (1 - CONFIG.bike.roadFollow) / (CONFIG.bike.steerGain * CONFIG.bike.lateralSpeed); // steering that cancels a bend's outward drift
+const SETTLE = 0.3; // seconds of sideways travel to allow for
 const STEER_SPAN = 2.2; // metres of line error for full steering lock
 
 // The fastest the rival can go now and still slow down in time for every bend in view.
@@ -30,32 +32,34 @@ export function safeSpeed(r, track) {
   return best;
 }
 
-// Planning for traffic: the fastest the rider can go and still stop behind the nearest car in its line
-// (same direction only; oncoming traffic is handled by the choice of line). Looks SEE metres ahead.
-const PLAN_BRAKE = 9, SEE = 220, MARGIN = 12;
-const ONCOMING = -1; // traffic going the other way keeps to the negative side of the road
-function trafficLimit(r, cars, track, line) {
-  let limit = Infinity;
-  for (const c of cars) {
-    if (c.dir < 0 || Math.abs(c.d - line) > c.halfWidth + CONFIG.bike.halfWidth + 0.9) continue;
-    const room = loopGap(r.s, c.s, track.length) - c.halfLength - CONFIG.bike.halfLength;
-    if (room <= 0 || room > SEE) continue;
-    limit = Math.min(limit, Math.sqrt(c.v * c.v + 2 * PLAN_BRAKE * Math.max(0, room - MARGIN)));
-  }
-  return limit;
-}
+// Overtaking. A rider looks at lines across the whole road and takes one that stays clear for long
+// enough to finish the pass, using the oncoming side when it is empty. Only if every line is blocked
+// does the rider sit behind a car.
+const LINES = Array.from({ length: 19 }, (_, i) => -7.2 + i * 0.8);
+const SIDEWAYS = 6; // metres per second a rider can count on when changing line
+const LOOK = 4.2; // seconds ahead to look for cars
+const FOLLOW_BRAKE = 10;
 
-// Steer around cars: score a few lines across the road by what is in the way.
+// Seconds until rider r would reach car c, and whether c blocks the line d.
+const timeTo = (r, c, track) => {
+  const gap = loopGap(r.s, c.s, track.length), long = c.halfLength + CONFIG.bike.halfLength;
+  if (gap < -long - 1) return Infinity;
+  return Math.max(0, gap - long) / Math.max(3, r.v - c.v * c.dir);
+};
+const blocks = (c, d, berth) => Math.abs(c.d - d) < c.halfWidth + CONFIG.bike.halfWidth + berth;
+
 function chooseLine(r, wanted, cars, racers, track) {
+  const near = [];
+  for (const c of cars) { const t = timeTo(r, c, track); if (t < LOOK) near.push([c, t]); }
   let best = wanted, bestScore = Infinity;
-  for (const d of [wanted, -7.3, -3.85, 0, 3.85, 7.3]) {
-    // The current line gets a bonus, so the rider only switches when another line is clearly better (no flicker).
-    let score = Math.abs(d - wanted) * 0.3 + Math.abs(d - r.dodge) * 0.25 + (d < ONCOMING ? 4 : 0) - (Math.abs(d - r.dodge) < 0.5 ? 2.5 : 0);
-    for (const c of cars) {
-      const gap = loopGap(r.s, c.s, track.length);
-      const closing = Math.max(4, r.v - c.v * c.dir);
-      if (gap < -c.halfLength - 2 || gap / closing > 3.4) continue;
-      if (Math.abs(c.d - d) < c.halfWidth + BERTH) score += 16 - (gap / closing) * 3;
+  for (const d of [wanted, r.dodge, ...LINES]) {
+    let score = Math.abs(d - wanted) * 0.25 + Math.abs(d - r.dodge) * 0.35 + (d < -1 ? 1.2 : 0) + (Math.abs(d) > 7 ? 1 : 0);
+    for (const [c, t] of near) {
+      const urgent = (LOOK - t) * (c.dir < 0 ? 9 : 6);
+      if (blocks(c, d, BERTH)) score += 12 + urgent;
+      else if (blocks(c, d, BERTH + 0.5)) score += 1.5;
+      // Crossing in front of a car to reach this line needs time to get all the way past it.
+      if (Math.sign(c.d - r.d) !== Math.sign(c.d - d) && t < Math.abs(d - r.d) / SIDEWAYS + 0.35) score += 25;
     }
     for (const o of racers) {
       if (o === r || o.state !== 'riding') continue;
@@ -65,6 +69,24 @@ function chooseLine(r, wanted, cars, racers, track) {
     if (score < bestScore) { bestScore = score; best = d; }
   }
   return best;
+}
+
+// Slow down only for a car the rider will not clear in time: one on the chosen line, or one still in the
+// way while the rider moves across.
+function trafficLimit(r, cars, track) {
+  let limit = Infinity;
+  for (const c of cars) {
+    const t = timeTo(r, c, track);
+    if (t > LOOK) continue;
+    const stuck = blocks(c, r.dodge, 0.35);
+    const clears = Math.max(0, c.halfWidth + CONFIG.bike.halfWidth + 0.35 - Math.abs(c.d - r.d)) / SIDEWAYS + 0.25;
+    if (!stuck && (!blocks(c, r.d, 0.35) || t > clears)) continue;
+    const room = loopGap(r.s, c.s, track.length) - c.halfLength - CONFIG.bike.halfLength - 4;
+    if (room < -2) continue;
+    const v = c.dir > 0 ? c.v : 12;
+    limit = Math.min(limit, Math.sqrt(v * v + 2 * FOLLOW_BRAKE * Math.max(0, room)));
+  }
+  return limit;
 }
 
 export function stepRival(r, track, player, racers, cars, dt) {
@@ -82,9 +104,10 @@ export function stepRival(r, track, player, racers, cars, dt) {
   }
   r.dodge = chooseLine(r, clamp(line, -6.6, 6.6), cars, racers, track);
   let limit = safeSpeed(r, track) * (1 + clamp(gap / cfg.rubberRange, -1, 1) * 0.04);
-  limit = Math.min(limit, trafficLimit(r, cars, track, r.dodge));
+  limit = Math.min(limit, trafficLimit(r, cars, track));
   stepBike(r, track, {
-    steer: clamp((r.dodge - r.d) / STEER_SPAN, -1, 1),
+    // Ease off as the bike nears its line, or it swings past. The last part holds the line through a bend, where the bike would otherwise drift wide.
+    steer: clamp((r.dodge - r.d - r.v * Math.sin(r.psi) * SETTLE) / STEER_SPAN + kAt(track, r.s) * r.v * r.v * HOLD, -1, 1),
     throttle: r.v < limit ? 1 : 0,
     brake: r.v > limit + 1 ? clamp((r.v - limit) / 6, 0.2, 1) : 0,
     boost: gap > 60 && Math.abs(bend) < 0.002 && r.boost > 0.4,

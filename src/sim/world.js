@@ -30,8 +30,9 @@ export function gridWorld(w) {
       gear: 1, rpm: 0.2, boosting: false, draft: 0, accel: 0, throttle: 0, braking: 0, scrape: 0,
       jump: 0, landed: 0, clock: mine ? 0 : (i - 1) * 1.7, dodge: mine ? undefined : 0,
     });
-    if (mine) { delete r.pace; delete r.paceNow; } else {
+    if (mine) { delete r.pace; delete r.paceNow; r.corner = r.info.corner; } else {
       r.pace = r.info.pace * w.difficulty.pace; r.paceNow = r.pace;
+      r.corner = r.info.corner * (w.difficulty.corner ?? 1);
       r.aggression = r.info.aggression * w.difficulty.aggression;
     }
     const slot = mine ? racers.length - 1 : i - 1; // the player starts at the back
